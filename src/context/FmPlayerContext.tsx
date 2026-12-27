@@ -105,12 +105,16 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Subscribe to all currently live/paused broadcasts in real time
   useEffect(() => {
-    const q = query(
-      collection(db, 'fmBroadcasts'),
-      where('status', 'in', ['live', 'paused']),
-      limit(40)
-    );
-    const unsub = onSnapshot(
+    let unsub: (() => void) | null = null;
+    const subscribe = () => {
+      if (unsub) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const q = query(
+        collection(db, 'fmBroadcasts'),
+        where('status', 'in', ['live', 'paused']),
+        limit(40)
+      );
+      unsub = onSnapshot(
       q,
       (snap) => {
         const rows: FmBroadcast[] = snap.docs.map((dc) => {
@@ -166,7 +170,13 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
       },
       () => undefined
     );
-    return () => unsub();
+    };
+    subscribe();
+    window.addEventListener('online', subscribe);
+    return () => {
+      window.removeEventListener('online', subscribe);
+      if (unsub) unsub();
+    };
   }, []);
 
   // Subscribe to current user's followed stations & notifications

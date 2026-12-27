@@ -16,10 +16,7 @@ function createFirestoreDb() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 25,
-        },
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -130,6 +127,11 @@ export async function testFirestoreConnection(): Promise<boolean> {
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     console.warn('Firestore startup check skipped while device is offline.');
+    return false;
+  }
+
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    connectionTested = false;
     return false;
   }
 
