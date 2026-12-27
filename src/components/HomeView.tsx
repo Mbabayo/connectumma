@@ -50,7 +50,6 @@ import {
 import { DAILY_HADITH_LIST, DAILY_QURAN_LIST } from '../data/islamicContent';
 import { SURAHS } from '../data/quranMeta';
 import { MosqueSilhouette } from './IslamicPatterns';
-import { downloadShareableCard } from '../lib/pdfExport';
 
 interface ModuleTile {
   id: ActiveRoute;
@@ -175,6 +174,7 @@ export function HomeView() {
 
   const handleShareCard = async (kind: 'quran' | 'hadith') => {
     const item = kind === 'quran' ? todayQuran : todayHadith;
+    const { downloadShareableCard } = await import('../lib/pdfExport');
     await downloadShareableCard({
       kicker: kind === 'quran' ? "Today's Qur'an" : "Today's Hadith",
       arabic: item.arabic,

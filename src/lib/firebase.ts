@@ -136,46 +136,38 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 
   const ref = doc(db, 'test', 'connection');
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      await getDocFromServer(ref);
-      return true;
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code ?? '').toLowerCase()
-          : '';
+  try {
+    await getDocFromServer(ref);
+    return true;
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+        : '';
 
-      if (code === 'not-found' || code === 'invalid-argument' || message.includes('database')) {
-        console.error('Please check your Firebase configuration.', error);
-        return false;
-      }
-
-      const isTransientOffline =
-        code === 'unavailable' ||
-        code === 'deadline-exceeded' ||
-        message.includes('the client is offline') ||
-        message.includes('could not reach cloud firestore') ||
-        message.includes("didn't respond") ||
-        message.includes('network');
-
-      if (isTransientOffline && attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        continue;
-      }
-
-      if (isTransientOffline) {
-        console.warn(
-          'Firestore backend did not respond yet; operating in offline mode until connectivity stabilizes.'
-        );
-        return false;
-      }
-
-      // Permission-denied or other server responses still confirm the backend is reachable.
-      return true;
+    if (code === 'not-found' || code === 'invalid-argument' || message.includes('database')) {
+      console.error('Please check your Firebase configuration.', error);
+      return false;
     }
+
+    const isTransientOffline =
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      message.includes('the client is offline') ||
+      message.includes('could not reach cloud firestore') ||
+      message.includes("didn't respond") ||
+      message.includes('network');
+
+    if (isTransientOffline) {
+      console.warn(
+        'Firestore backend did not respond yet; operating in offline mode until connectivity stabilizes.'
+      );
+      return false;
+    }
+
+    // Permission-denied or other server responses still confirm the backend is reachable.
+    return true;
   }
-  return false;
 }

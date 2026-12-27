@@ -267,6 +267,9 @@ export async function startBroadcasterSession(opts: {
     if (isMuted) merged.fill(0);
 
     const packet = encodeAdpcmPacket(merged, targetSampleRate);
+    if (pushQueue.length >= 16) {
+      pushQueue.splice(0, pushQueue.length - 15);
+    }
     pushQueue.push(uint8ToBase64(packet));
     void flushPushQueue();
   };

@@ -271,7 +271,7 @@ interface AudioPlayerContextValue {
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
-  const { user, prefs, showToast } = useApp();
+  const { user, prefs, route, showToast } = useApp();
 
   const [reciterId, setReciterIdState] = useState<string>(
     prefs.favouriteReciters[0] || RECITERS[0].id
@@ -628,9 +628,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
+  const catalogFetchedRef = useRef(false);
   useEffect(() => {
+    if (catalogFetchedRef.current) return;
+    if (route !== 'audio' && route !== 'admin') return;
+    catalogFetchedRef.current = true;
     void refreshCatalog();
-  }, [refreshCatalog]);
+  }, [route, refreshCatalog]);
 
   // Sync user playlists from Firestore when signed in & verified
   useEffect(() => {
