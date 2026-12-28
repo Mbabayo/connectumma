@@ -250,6 +250,25 @@ const AppContext = createContext<AppContextValue | null>(null);
 const PREFS_STORAGE_KEY = 'uc_prefs_v1';
 const BOOKMARKS_LOCAL_KEY = 'uc_bookmarks_v1';
 
+/**
+ * Detects when /api/* requests hit a static host (e.g. GitHub Pages returning 404/405/HTML)
+ * or an unreachable backend so auth can fall back cleanly to Firebase Auth.
+ */
+function isApiUnavailableResponse(res: Response): boolean {
+  if (
+    res.status === 404 ||
+    res.status === 405 ||
+    res.status === 501 ||
+    res.status === 502 ||
+    res.status === 503 ||
+    res.status === 504
+  ) {
+    return true;
+  }
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  return !contentType.includes('application/json');
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [route, setRouteState] = useState<ActiveRoute>(() => {
     if (typeof window !== 'undefined') {
@@ -325,11 +344,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     fetch('/api/auth/status')
       .then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json()) as {
+        if (!res.ok || isApiUnavailableResponse(res)) return null;
+        return (await res.json().catch(() => null)) as {
           hasAdminPassword?: boolean;
           adminEmail?: string;
-        };
+        } | null;
       })
       .then((data) => {
         if (!active || !data) return;
@@ -412,7 +431,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           Authorization: `Bearer ${idToken}`,
         },
       });
-      if (!res.ok) return;
+      if (!res.ok || isApiUnavailableResponse(res)) return;
       const data = (await res.json().catch(() => ({}))) as {
         token?: string;
         user?: SqlAuthUser;
@@ -818,6 +837,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (code === 'auth/popup-closed-by-user') {
       return 'Sign-in window was closed before finishing.';
     }
+    if (code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `This website domain (${host}) is not yet authorized in Firebase Console. Open Authentication → Settings → Authorized domains and add "${host}".`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Unable to reach the sign-in service right now. Please check your internet connection and try again.';
+    }
     return msg || fallback;
   };
 
@@ -905,7 +931,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identifier: raw, password }),
         });
-        if (res.status === 404 || res.status === 502 || res.status === 503) {
+        if (isApiUnavailableResponse(res)) {
           sqlUnavailable = true;
         } else {
           const data = (await res.json().catch(() => ({}))) as {
@@ -1005,7 +1031,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             language: language || prefs.language,
           }),
         });
-        if (res.status === 404 || res.status === 502 || res.status === 503) {
+        if (isApiUnavailableResponse(res)) {
           sqlUnavailable = true;
         } else {
           const data = (await res.json().catch(() => ({}))) as {
@@ -1032,26 +1058,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const authEmail = usernameToAuthEmail(clean);
         const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
         await updateProfile(cred.user, { displayName: cleanName });
-        await setDoc(doc(db, 'users', cred.user.uid), {
-          uid: cred.user.uid,
-          displayName: cleanName,
-          email: authEmail,
-          photoURL: '',
-          language: language || prefs.language,
-          themeId: prefs.themeId,
-          calculationMethod: prefs.calcMethod,
-          madhhab: prefs.madhhab,
-          arabicFontSize: prefs.arabicFontSize,
-          translationFontSize: prefs.translationFontSize,
-          selectedState: prefs.selectedState,
-          selectedLga: prefs.selectedLga,
-          selectedTown: prefs.selectedTown,
-          role: 'user',
-          favouriteReciters: prefs.favouriteReciters.slice(0, 10),
-          favouriteModules: [],
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          const userRef = doc(db, 'users', cred.user.uid);
+          const existingSnap = await getDoc(userRef);
+          if (!existingSnap.exists()) {
+            await setDoc(userRef, {
+              uid: cred.user.uid,
+              displayName: cleanName,
+              email: authEmail,
+              photoURL: '',
+              language: language || prefs.language,
+              themeId: prefs.themeId,
+              calculationMethod: prefs.calcMethod,
+              madhhab: prefs.madhhab,
+              arabicFontSize: prefs.arabicFontSize,
+              translationFontSize: prefs.translationFontSize,
+              selectedState: prefs.selectedState,
+              selectedLga: prefs.selectedLga,
+              selectedTown: prefs.selectedTown,
+              role: 'user',
+              favouriteReciters: prefs.favouriteReciters.slice(0, 10),
+              favouriteModules: [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch {
+          // onAuthStateChanged also ensures the profile exists if racing during signup
+        }
         await ensureUserWallet(cred.user);
         showToast(`Welcome @${clean}! Account & wallet are active.`);
       }
@@ -1078,6 +1112,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           password,
         }),
       });
+      if (isApiUnavailableResponse(res)) {
+        setAuthError(
+          'Admin passcode setup requires the live app server. On static hosting (GitHub Pages), use Google Sign-In with the administrator account.'
+        );
+        return;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         token?: string;
         user?: SqlAuthUser;
