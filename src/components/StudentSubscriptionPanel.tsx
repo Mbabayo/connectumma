@@ -12,6 +12,21 @@ import {
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  OfficialFundingAccountCard,
+  useWalletFundingInfo,
+} from './OfficialFundingAccountCard';
+
+function SubscriptionFundingCard({ fallbackInstructions }: { fallbackInstructions: string }) {
+  const { info } = useWalletFundingInfo();
+  return (
+    <OfficialFundingAccountCard
+      info={info}
+      fallbackInstructions={fallbackInstructions}
+      compact
+    />
+  );
+}
 
 export interface TeacherPricingConfig {
   currency: string;
@@ -243,13 +258,8 @@ export function StudentSubscriptionPanel({
                 })}
               </div>
 
-              {/* Admin-controlled payment instructions */}
-              <div className="p-4 rounded-2xl uc-surface-alt border uc-border space-y-1.5">
-                <div className="text-xs font-bold">Payment Instructions (Admin Verified)</div>
-                <p className="text-xs uc-text-muted leading-relaxed whitespace-pre-line">
-                  {pricing.paymentInstructions}
-                </p>
-              </div>
+              {/* Admin-controlled official funding bank account & payment instructions */}
+              <SubscriptionFundingCard fallbackInstructions={pricing.paymentInstructions} />
 
               {!user || !user.emailVerified ? (
                 <div className="text-center space-y-3 py-2">

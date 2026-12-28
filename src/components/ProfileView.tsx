@@ -6,10 +6,12 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   LogOut,
   MailCheck,
   Palette,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -27,11 +29,18 @@ import {
 import { useApp } from '../context/AppContext';
 import { AppLanguage, THEME_PRESETS } from '../lib/themes';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  OfficialFundingAccountCard,
+  useWalletFundingInfo,
+} from './OfficialFundingAccountCard';
+import { PaystackVirtualAccountCard } from './PaystackVirtualAccountCard';
 
 export function ProfileView() {
   const {
     user,
     sqlUser,
+    sqlToken,
+    sqlWallet,
     sqlHasAdmin,
     sqlAdminEmail,
     isAdmin,
@@ -44,6 +53,8 @@ export function ProfileView() {
     loginWithIdentifier,
     registerWithUsername,
     setupFirstAdmin,
+    changeOwnPassword,
+    updateOwnProfile,
     resendVerificationEmail,
     refreshAuthUser,
     logout,
@@ -56,6 +67,7 @@ export function ProfileView() {
     clearAuthError,
     setRoute,
     setActiveQuranSurah,
+    showToast,
   } = useApp();
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -71,6 +83,40 @@ export function ProfileView() {
   const [adminSetupPassword, setAdminSetupPassword] = useState('');
   const [adminSetupConfirm, setAdminSetupConfirm] = useState('');
   const [localFormError, setLocalFormError] = useState<string | null>(null);
+  const [curPassword, setCurPassword] = useState('');
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('');
+  const [pwChangeBusy, setPwChangeBusy] = useState(false);
+  const [pwChangeMsg, setPwChangeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [profileFullName, setProfileFullName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profileUsername, setProfileUsername] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const { info: fundingInfo } = useWalletFundingInfo();
+  const [showFundForm, setShowFundForm] = useState(false);
+  const [fundAmount, setFundAmount] = useState('1000');
+  const [fundMethod, setFundMethod] = useState<'bank_transfer' | 'pos' | 'card_manual'>('bank_transfer');
+  const [fundRef, setFundRef] = useState('');
+  const [fundBusy, setFundBusy] = useState(false);
+  const [fundMsg, setFundMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [liveSqlWallet, setLiveSqlWallet] = useState<{
+    balance: number;
+    currency: string;
+    totalDeposited: number;
+    totalSpent: number;
+  } | null>(null);
+  const [sqlDeposits, setSqlDeposits] = useState<
+    Array<{
+      id: string;
+      amount: number;
+      currency: string;
+      paymentReference: string;
+      status: 'pending' | 'approved' | 'rejected';
+      reviewNote?: string;
+    }>
+  >([]);
 
   const isUsernameUser = isUsernameAccountEmail(user?.email);
   const displayUsername = sqlUser?.username ?? extractUsernameFromEmail(user?.email);
@@ -83,6 +129,108 @@ export function ProfileView() {
   useEffect(() => {
     setAuthMode(preferredAuthMode);
   }, [preferredAuthMode]);
+
+  useEffect(() => {
+    if (sqlWallet) {
+      setLiveSqlWallet(sqlWallet);
+    }
+  }, [sqlWallet]);
+
+  useEffect(() => {
+    if (!sqlUser) return;
+    setProfileFullName(sqlUser.fullName ?? '');
+    setProfilePhone(sqlUser.phoneNumber ?? '');
+    setProfileEmail(sqlUser.email ?? '');
+    setProfileUsername(sqlUser.username ?? '');
+  }, [sqlUser]);
+
+  useEffect(() => {
+    if (!sqlToken) {
+      setLiveSqlWallet(null);
+      setSqlDeposits([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/wallet/deposits', {
+      headers: { Authorization: `Bearer ${sqlToken}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          wallet?: { balance: number; currency: string; totalDeposited: number; totalSpent: number };
+          deposits?: Array<{
+            id: string;
+            amount: number;
+            currency: string;
+            paymentReference: string;
+            status: 'pending' | 'approved' | 'rejected';
+            reviewNote?: string;
+          }>;
+        };
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        if (data.wallet) setLiveSqlWallet(data.wallet);
+        if (Array.isArray(data.deposits)) setSqlDeposits(data.deposits);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [sqlToken]);
+
+  const handleSubmitSqlDeposit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sqlToken) return;
+    setFundMsg(null);
+    const amt = Number(fundAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setFundMsg({ type: 'err', text: 'Enter a valid deposit amount greater than 0.' });
+      return;
+    }
+    setFundBusy(true);
+    try {
+      const res = await fetch('/api/wallet/deposits', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sqlToken}`,
+        },
+        body: JSON.stringify({
+          amount: amt,
+          paymentMethod: fundMethod,
+          paymentReference: fundRef.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setFundMsg({ type: 'err', text: data.error || 'Could not submit deposit request.' });
+        return;
+      }
+      setFundRef('');
+      setFundMsg({
+        type: 'ok',
+        text: 'Transfer reference submitted! Once the admin verifies it, your wallet balance updates automatically.',
+      });
+      showToast('Wallet deposit reference submitted');
+      // Refresh list
+      const listRes = await fetch('/api/wallet/deposits', {
+        headers: { Authorization: `Bearer ${sqlToken}` },
+      });
+      if (listRes.ok) {
+        const listData = (await listRes.json()) as {
+          wallet?: { balance: number; currency: string; totalDeposited: number; totalSpent: number };
+          deposits?: typeof sqlDeposits;
+        };
+        if (listData.wallet) setLiveSqlWallet(listData.wallet);
+        if (Array.isArray(listData.deposits)) setSqlDeposits(listData.deposits);
+      }
+    } catch {
+      setFundMsg({ type: 'err', text: 'Server unreachable. Please try again.' });
+    } finally {
+      setFundBusy(false);
+    }
+  };
 
   const switchMode = (mode: 'login' | 'signup') => {
     clearAuthError();
@@ -137,6 +285,84 @@ export function ProfileView() {
     await setupFirstAdmin(adminSetupPassword);
   };
 
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwChangeMsg(null);
+    if (newAccountPassword.length < 8) {
+      setPwChangeMsg({ type: 'err', text: 'New password must be at least 8 characters long.' });
+      return;
+    }
+    if (newAccountPassword !== confirmAccountPassword) {
+      setPwChangeMsg({ type: 'err', text: 'New passwords do not match.' });
+      return;
+    }
+    setPwChangeBusy(true);
+    try {
+      const result = await changeOwnPassword(curPassword, newAccountPassword);
+      if (!result.ok) {
+        setPwChangeMsg({ type: 'err', text: result.error || 'Could not update password.' });
+        return;
+      }
+      setCurPassword('');
+      setNewAccountPassword('');
+      setConfirmAccountPassword('');
+      setPwChangeMsg({ type: 'ok', text: 'Your password has been updated.' });
+    } finally {
+      setPwChangeBusy(false);
+    }
+  };
+
+  const handleUpdateOwnProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileMsg(null);
+    const trimmedName = profileFullName.trim();
+    const trimmedPhone = profilePhone.trim();
+    const trimmedEmail = profileEmail.trim();
+    const trimmedUsername = normalizeUsername(profileUsername);
+    if (trimmedName.length < 2) {
+      setProfileMsg({ type: 'err', text: 'Full name must be at least 2 characters.' });
+      return;
+    }
+    if (!trimmedUsername && !trimmedEmail) {
+      setProfileMsg({ type: 'err', text: 'Keep at least a username or email address so you can sign in.' });
+      return;
+    }
+    if (trimmedUsername && !isValidUsername(trimmedUsername)) {
+      setProfileMsg({
+        type: 'err',
+        text: 'Username must be 3–24 characters using letters, numbers, ., _, or -.',
+      });
+      return;
+    }
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setProfileMsg({ type: 'err', text: 'Please enter a valid email address or leave it blank.' });
+      return;
+    }
+    if (trimmedPhone && !/^[+\d\s\-()]{6,24}$/.test(trimmedPhone)) {
+      setProfileMsg({
+        type: 'err',
+        text: 'Please enter a valid phone number (6–24 digits/symbols) or leave it blank.',
+      });
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      const result = await updateOwnProfile({
+        fullName: trimmedName,
+        phoneNumber: trimmedPhone,
+        email: trimmedEmail,
+        username: trimmedUsername,
+      });
+      if (!result.ok) {
+        setProfileMsg({ type: 'err', text: result.error || 'Could not update your profile.' });
+        return;
+      }
+      setProfileMsg({ type: 'ok', text: 'Your profile details have been saved.' });
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <section className="uc-hero-grad text-white rounded-3xl p-6 md:p-8 relative overflow-hidden">
@@ -158,7 +384,9 @@ export function ProfileView() {
                 {isSignedIn
                   ? `${displayUsername ? `@${displayUsername}` : signedInEmail || ''}${
                       signedInEmail && displayUsername ? ` · ${signedInEmail}` : ''
-                    }${isAdmin ? ' · Administrator' : ''}`
+                    }${sqlUser?.phoneNumber ? ` · ${sqlUser.phoneNumber}` : ''}${
+                      isAdmin ? ' · Administrator' : ''
+                    }`
                   : 'Basic Qur\'an and prayer times work without an account. Sign up with a username or Google to sync and open your wallet.'}
               </p>
             </div>
@@ -187,6 +415,165 @@ export function ProfileView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Account & Language / Madhhab Settings */}
         <div className="lg:col-span-6 space-y-5">
+          {sqlUser && (
+            <section className="uc-surface rounded-2xl p-5 border uc-border space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <Pencil className="w-4 h-4 uc-gold-text" />
+                  Edit My Profile
+                </h2>
+                {isAdmin && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-bold uppercase">
+                    Admin
+                  </span>
+                )}
+              </div>
+              <p className="text-xs uc-text-muted">
+                Update your full name, phone number, email address, and username.
+              </p>
+              {profileMsg && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-xs border ${
+                    profileMsg.type === 'ok'
+                      ? 'bg-emerald-600/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-red-600/10 border-red-500/30 text-red-700 dark:text-red-300'
+                  }`}
+                >
+                  {profileMsg.text}
+                </div>
+              )}
+              <form onSubmit={handleUpdateOwnProfile} className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold uc-text-muted mb-1">Full Name</label>
+                    <input
+                      required
+                      maxLength={80}
+                      value={profileFullName}
+                      onChange={(e) => setProfileFullName(e.target.value)}
+                      placeholder="Your full name"
+                      className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold uc-text-muted mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      maxLength={24}
+                      value={profilePhone}
+                      onChange={(e) => setProfilePhone(e.target.value)}
+                      placeholder="+234 800 000 0000"
+                      className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold uc-text-muted mb-1">Username</label>
+                    <input
+                      maxLength={24}
+                      autoCapitalize="none"
+                      value={profileUsername}
+                      onChange={(e) => setProfileUsername(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="username"
+                      className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold uc-text-muted mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      value={profileEmail}
+                      onChange={(e) => setProfileEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={profileBusy}
+                  className="px-4 py-2 rounded-xl uc-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {profileBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Save Profile Changes
+                </button>
+              </form>
+            </section>
+          )}
+          {sqlUser && (
+            <section
+              className={`uc-surface rounded-2xl p-5 border space-y-3 ${
+                sqlUser.mustChangePassword ? 'border-amber-500/70' : 'uc-border'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 uc-gold-text" />
+                  Change Password
+                </h2>
+                {sqlUser.mustChangePassword && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                    Required After Reset
+                  </span>
+                )}
+              </div>
+              {sqlUser.mustChangePassword && (
+                <p className="text-xs text-amber-800 dark:text-amber-200">
+                  An administrator reset your password. Please set a new personal password below.
+                </p>
+              )}
+              {pwChangeMsg && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-xs border ${
+                    pwChangeMsg.type === 'ok'
+                      ? 'bg-emerald-600/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-red-600/10 border-red-500/30 text-red-700 dark:text-red-300'
+                  }`}
+                >
+                  {pwChangeMsg.text}
+                </div>
+              )}
+              <form onSubmit={handleChangeOwnPassword} className="space-y-2.5 text-xs">
+                <input
+                  required
+                  type="password"
+                  value={curPassword}
+                  onChange={(e) => setCurPassword(e.target.value)}
+                  placeholder="Current (or temporary) password"
+                  className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    value={newAccountPassword}
+                    onChange={(e) => setNewAccountPassword(e.target.value)}
+                    placeholder="New password (min 8 chars)"
+                    className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                  />
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    value={confirmAccountPassword}
+                    onChange={(e) => setConfirmAccountPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={pwChangeBusy}
+                  className="px-4 py-2 rounded-xl uc-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {pwChangeBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Update Password
+                </button>
+              </form>
+            </section>
+          )}
           {hasActiveAccount && isSignedIn && (
             <section className="uc-surface rounded-2xl p-5 border border-[#0B5D3B]/30 space-y-4">
               <div className="flex items-center justify-between gap-3">
@@ -226,8 +613,8 @@ export function ProfileView() {
                     <div className="text-sm sm:text-base font-extrabold tabular-nums mt-0.5">
                       {new Intl.NumberFormat('en-NG', {
                         style: 'currency',
-                        currency: wallet?.currency || 'NGN',
-                      }).format(wallet?.balance ?? 0)}
+                        currency: (liveSqlWallet?.currency || wallet?.currency || 'NGN'),
+                      }).format(liveSqlWallet?.balance ?? wallet?.balance ?? 0)}
                     </div>
                   </div>
                   <div className="rounded-xl uc-surface-alt border uc-border p-3">
@@ -235,8 +622,8 @@ export function ProfileView() {
                     <div className="text-xs sm:text-sm font-bold tabular-nums mt-0.5">
                       {new Intl.NumberFormat('en-NG', {
                         style: 'currency',
-                        currency: wallet?.currency || 'NGN',
-                      }).format(wallet?.totalDeposited ?? 0)}
+                        currency: (liveSqlWallet?.currency || wallet?.currency || 'NGN'),
+                      }).format(liveSqlWallet?.totalDeposited ?? wallet?.totalDeposited ?? 0)}
                     </div>
                   </div>
                   <div className="rounded-xl uc-surface-alt border uc-border p-3">
@@ -244,10 +631,134 @@ export function ProfileView() {
                     <div className="text-xs sm:text-sm font-bold tabular-nums mt-0.5">
                       {new Intl.NumberFormat('en-NG', {
                         style: 'currency',
-                        currency: wallet?.currency || 'NGN',
-                      }).format(wallet?.totalSpent ?? 0)}
+                        currency: (liveSqlWallet?.currency || wallet?.currency || 'NGN'),
+                      }).format(liveSqlWallet?.totalSpent ?? wallet?.totalSpent ?? 0)}
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Per-user Paystack Dedicated Virtual Account Number & Instant Checkout */}
+              <PaystackVirtualAccountCard compact />
+
+              {/* Official Funding Bank Account Number (manual fallback) */}
+              <OfficialFundingAccountCard
+                info={fundingInfo}
+                compact
+                onCopied={showToast}
+              />
+
+              {sqlToken && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFundMsg(null);
+                        setShowFundForm((v) => !v);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-bold cursor-pointer"
+                    >
+                      {showFundForm ? 'Hide Transfer Form' : 'Submit Wallet Deposit'}
+                    </button>
+                    {displayUsername && (
+                      <span className="text-[11px] uc-text-muted">
+                        Use narration: <strong>@{displayUsername}</strong>
+                      </span>
+                    )}
+                  </div>
+
+                  {fundMsg && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-xs border ${
+                        fundMsg.type === 'ok'
+                          ? 'bg-emerald-600/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-red-600/10 border-red-500/30 text-red-700 dark:text-red-300'
+                      }`}
+                    >
+                      {fundMsg.text}
+                    </div>
+                  )}
+
+                  {showFundForm && (
+                    <form onSubmit={handleSubmitSqlDeposit} className="space-y-2.5 text-xs pt-1">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <input
+                          required
+                          type="number"
+                          min={1}
+                          step="1"
+                          value={fundAmount}
+                          onChange={(e) => setFundAmount(e.target.value)}
+                          placeholder="Amount"
+                          className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border font-mono-num"
+                        />
+                        <select
+                          value={fundMethod}
+                          onChange={(e) =>
+                            setFundMethod(e.target.value as 'bank_transfer' | 'pos' | 'card_manual')
+                          }
+                          className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                        >
+                          <option value="bank_transfer">Bank Transfer</option>
+                          <option value="pos">POS Receipt</option>
+                          <option value="card_manual">Direct Deposit</option>
+                        </select>
+                      </div>
+                      <input
+                        required
+                        minLength={2}
+                        maxLength={120}
+                        value={fundRef}
+                        onChange={(e) => setFundRef(e.target.value)}
+                        placeholder="Transfer / Receipt Reference (e.g., TRF-12345)"
+                        className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border"
+                      />
+                      <button
+                        type="submit"
+                        disabled={fundBusy}
+                        className="px-4 py-2 rounded-xl uc-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {fundBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Submit Transfer Reference
+                      </button>
+                    </form>
+                  )}
+
+                  {sqlDeposits.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t uc-border">
+                      <div className="text-[11px] font-bold">Recent Deposit Requests</div>
+                      <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                        {sqlDeposits.map((d) => (
+                          <div
+                            key={d.id}
+                            className="p-2.5 rounded-xl uc-surface-alt flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div>
+                              <strong className="font-mono-num">
+                                {d.currency} {d.amount.toLocaleString()}
+                              </strong>{' '}
+                              · Ref: {d.paymentReference}
+                              {d.reviewNote && (
+                                <span className="block uc-text-muted">Admin: {d.reviewNote}</span>
+                              )}
+                            </div>
+                            <span
+                              className={`uppercase font-bold shrink-0 ${
+                                d.status === 'approved'
+                                  ? 'text-emerald-600'
+                                  : d.status === 'rejected'
+                                  ? 'text-red-600'
+                                  : 'text-amber-600'
+                              }`}
+                            >
+                              {d.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </section>

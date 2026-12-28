@@ -5,6 +5,9 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -12,14 +15,46 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function createFirestoreDb() {
-  try {
-    return initializeFirestore(
-      app,
-      {
+  const isBrowser = typeof window !== 'undefined';
+  const baseSettings = isBrowser
+    ? {
         experimentalAutoDetectLongPolling: true,
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+        ignoreUndefinedProperties: true,
+      }
+    : {
+        ignoreUndefinedProperties: true,
+      };
+
+  if (isBrowser) {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          ...baseSettings,
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      try {
+        return initializeFirestore(
+          app,
+          {
+            ...baseSettings,
+            localCache: memoryLocalCache(),
+          },
+          firebaseConfig.firestoreDatabaseId
+        );
+      } catch {
+        return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      }
+    }
+  }
+
+  try {
+    return initializeFirestore(app, baseSettings, firebaseConfig.firestoreDatabaseId);
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }

@@ -93,6 +93,13 @@ export interface WalletSummary {
   currency: string;
   totalDeposited: number;
   totalSpent: number;
+  paystackCustomerCode?: string | null;
+  virtualBankName?: string | null;
+  virtualAccountNumber?: string | null;
+  virtualAccountName?: string | null;
+  dvaStatus?: 'none' | 'pending' | 'active' | 'error';
+  dvaError?: string | null;
+  dvaAssignedAt?: string | null;
 }
 
 export interface SqlAuthUser {
@@ -100,9 +107,33 @@ export interface SqlAuthUser {
   fullName: string;
   username: string | null;
   email: string | null;
+  phoneNumber?: string | null;
   role: 'user' | 'admin';
   language: AppLanguage;
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+  lastLoginAt?: string | null;
   createdAt: string;
+}
+
+export interface ActivityPayload {
+  action: string;
+  category?:
+    | 'auth'
+    | 'admin'
+    | 'navigation'
+    | 'quran'
+    | 'calculation'
+    | 'bookmark'
+    | 'profile'
+    | 'audio'
+    | 'radio'
+    | 'prayer'
+    | 'ai'
+    | 'library'
+    | 'general';
+  target?: string;
+  details?: string;
 }
 
 export interface UserPreferences {
@@ -152,10 +183,24 @@ interface AppContextValue {
   canGoBack: boolean;
   user: User | null;
   sqlUser: SqlAuthUser | null;
+  sqlToken: string | null;
+  sqlWallet: WalletSummary | null;
+  sqlSessionLoading: boolean;
+  refreshSqlWallet: () => Promise<void>;
+  retryFirebaseSqlSync: () => Promise<void>;
   sqlHasAdmin: boolean | null;
   sqlAdminEmail: string;
   authReady: boolean;
   isAdmin: boolean;
+  logUserActivity: (payload: ActivityPayload) => void;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  updateOwnProfile: (patch: {
+    fullName: string;
+    phoneNumber: string;
+    email: string;
+    username: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  syncSqlUser: (u: SqlAuthUser) => void;
   prefs: UserPreferences;
   updatePrefs: (patch: Partial<UserPreferences>) => void;
   theme: ThemePreset;
@@ -219,6 +264,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [sqlUser, setSqlUser] = useState<SqlAuthUser | null>(null);
   const [sqlToken, setSqlToken] = useState<string | null>(null);
+  const [sqlSessionLoading, setSqlSessionLoading] = useState(false);
   const [sqlHasAdmin, setSqlHasAdmin] = useState<boolean | null>(null);
   const [sqlAdminEmail, setSqlAdminEmail] = useState<string>('abuahmadpos@gmail.com');
   const [sqlWallet, setSqlWallet] = useState<WalletSummary | null>(null);
@@ -356,6 +402,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const exchangeFirebaseForSqlSession = useCallback(async (u: User) => {
+    setSqlSessionLoading(true);
+    try {
+      const idToken = await u.getIdToken();
+      const res = await fetch('/api/auth/firebase-exchange', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        user?: SqlAuthUser;
+        wallet?: WalletSummary;
+      };
+      if (data.token && data.user) {
+        setSqlToken(data.token);
+        setSqlUser(data.user);
+        if (data.wallet) setSqlWallet(data.wallet);
+      }
+    } catch {
+      // ignore transient network failure; user can retry from panel
+    } finally {
+      setSqlSessionLoading(false);
+    }
+  }, []);
+
+  const retryFirebaseSqlSync = useCallback(async () => {
+    if (auth.currentUser) {
+      await exchangeFirebaseForSqlSession(auth.currentUser);
+    }
+  }, [exchangeFirebaseForSqlSession]);
+
+  const refreshSqlWallet = useCallback(async () => {
+    if (!sqlToken) return;
+    try {
+      const res = await fetch('/api/wallet/me', {
+        headers: { Authorization: `Bearer ${sqlToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => ({}))) as { wallet?: WalletSummary };
+      if (data.wallet) setSqlWallet(data.wallet);
+    } catch {
+      // ignore
+    }
+  }, [sqlToken]);
+
   useEffect(() => {
     testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, async (u) => {
@@ -363,6 +457,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (u) {
         const adminCheck = Boolean(u.emailVerified && isAdminEmail(u.email));
         setIsAdmin(adminCheck);
+        // Immediately bridge verified Firebase sign-in to SQL session so Admin User Control Panel
+        // and Paystack virtual accounts are active without requiring a second login.
+        void exchangeFirebaseForSqlSession(u);
         try {
           const ref = doc(db, 'users', u.uid);
           const snap = await getDoc(ref);
@@ -470,14 +567,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const setRoute = useCallback((r: ActiveRoute) => {
-    setRouteState((prev) => {
-      if (prev === r) return prev;
-      setRouteHistory((hist) => [...hist.slice(-19), prev]);
-      return r;
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const logUserActivity = useCallback(
+    (payload: ActivityPayload) => {
+      if (!sqlToken) return;
+      fetch('/api/activity', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sqlToken}`,
+        },
+        body: JSON.stringify(payload),
+      }).catch(() => {
+        // Activity logging is best-effort and never interrupts the user
+      });
+    },
+    [sqlToken]
+  );
+
+  const setRoute = useCallback(
+    (r: ActiveRoute) => {
+      if (r !== route) {
+        const categoryMap: Partial<Record<ActiveRoute, ActivityPayload['category']>> = {
+          quran: 'quran',
+          hifz: 'quran',
+          recitation: 'quran',
+          teachers: 'quran',
+          audio: 'audio',
+          'video-quran': 'quran',
+          'live-fm': 'radio',
+          'fb-live': 'radio',
+          inheritance: 'calculation',
+          zakat: 'calculation',
+          prayers: 'prayer',
+          qibla: 'prayer',
+          azkar: 'prayer',
+          calendar: 'prayer',
+          daily: 'prayer',
+          masjids: 'prayer',
+          ai: 'ai',
+          library: 'library',
+          courses: 'library',
+          family: 'library',
+          profile: 'profile',
+          admin: 'admin',
+        };
+        logUserActivity({
+          action: `Opened ${r}`,
+          category: categoryMap[r] ?? 'navigation',
+          target: r,
+        });
+      }
+      setRouteState((prev) => {
+        if (prev === r) return prev;
+        setRouteHistory((hist) => [...hist.slice(-19), prev]);
+        return r;
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [route, logUserActivity]
+  );
 
   const goBack = useCallback(() => {
     setRouteHistory((hist) => {
@@ -519,8 +667,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return next;
       });
+      if (patch.language || patch.themeId || patch.selectedTown) {
+        const changed = [
+          patch.language ? `language=${patch.language}` : '',
+          patch.themeId ? `theme=${patch.themeId}` : '',
+          patch.selectedTown ? `location=${patch.selectedTown}` : '',
+        ].filter(Boolean);
+        logUserActivity({
+          action: 'Updated preferences',
+          category: 'profile',
+          target: changed.join(', '),
+        });
+      }
     },
-    [user]
+    [user, logUserActivity]
   );
 
   const addBookmark = useCallback(
@@ -553,9 +713,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/bookmarks/${id}`);
         }
       }
+      logUserActivity({
+        action: 'Bookmarked verse',
+        category: 'bookmark',
+        target: `${b.surahName} (${b.surahNumber}:${b.ayahNumber})`,
+      });
       showToast('Verse bookmarked');
     },
-    [user, showToast]
+    [user, showToast, logUserActivity]
   );
 
   const removeBookmark = useCallback(
@@ -576,9 +741,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/bookmarks/${id}`);
         }
       }
+      logUserActivity({
+        action: 'Removed bookmark',
+        category: 'bookmark',
+        target: id,
+      });
       showToast('Bookmark removed');
     },
-    [user, showToast]
+    [user, showToast, logUserActivity]
   );
 
   const saveCalculation = useCallback(
@@ -610,9 +780,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/calculations/${id}`);
         }
       }
+      logUserActivity({
+        action: c.type === 'inheritance' ? 'Saved inheritance calculation' : 'Saved zakat calculation',
+        category: 'calculation',
+        target: c.title,
+        details: `${c.currency} ${Number(c.totalValue || 0).toLocaleString()} — ${c.resultSummary}`.slice(0, 200),
+      });
       showToast(user ? 'Saved to your account' : 'Saved for this session (sign in to sync)');
     },
-    [user, showToast]
+    [user, showToast, logUserActivity]
   );
 
   const mapAuthError = (err: unknown, fallback: string): string => {
@@ -1008,6 +1184,76 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const changeOwnPassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!sqlToken) {
+      return { ok: false, error: 'Password change is available for signed-in accounts.' };
+    }
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sqlToken}`,
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        user?: SqlAuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Unable to change password.' };
+      }
+      if (data.user) {
+        setSqlUser(data.user);
+      }
+      showToast('Password updated successfully');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Server unreachable. Please try again.' };
+    }
+  };
+
+  const updateOwnProfile = async (patch: {
+    fullName: string;
+    phoneNumber: string;
+    email: string;
+    username: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!sqlToken) {
+      return { ok: false, error: 'Profile editing is available for signed-in accounts.' };
+    }
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sqlToken}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        user?: SqlAuthUser;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Unable to update your profile.' };
+      }
+      if (data.user) {
+        setSqlUser(data.user);
+      }
+      showToast('Profile updated successfully');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Server unreachable. Please try again.' };
+    }
+  };
+
   const logout = async () => {
     const activeToken = sqlToken;
     setSqlToken(null);
@@ -1039,10 +1285,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         canGoBack,
         user,
         sqlUser,
+        sqlToken,
+        sqlWallet,
+        sqlSessionLoading,
+        refreshSqlWallet,
+        retryFirebaseSqlSync,
         sqlHasAdmin,
         sqlAdminEmail,
         authReady,
         isAdmin: effectiveIsAdmin,
+        logUserActivity,
+        changeOwnPassword,
+        updateOwnProfile,
+        syncSqlUser: setSqlUser,
         prefs,
         updatePrefs,
         theme,

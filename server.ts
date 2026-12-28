@@ -806,8 +806,8 @@ async function verifyFbLiveUser(
 }
 
 registerFacebookLiveRoutes(app, verifyFbLiveUser);
-registerPaystackWebhookRoutes(app);
-registerSqlAuthRoutes(app);
+const sqlAuth = registerSqlAuthRoutes(app, undefined, { verifyFirebaseIdToken });
+registerPaystackWebhookRoutes(app, sqlAuth.paystackHandlers);
 
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;

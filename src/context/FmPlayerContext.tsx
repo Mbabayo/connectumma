@@ -109,6 +109,7 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
     const subscribe = () => {
       if (unsub) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const q = query(
         collection(db, 'fmBroadcasts'),
         where('status', 'in', ['live', 'paused']),
@@ -171,11 +172,26 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
       () => undefined
     );
     };
+    const unsubscribe = () => {
+      if (unsub) {
+        unsub();
+        unsub = null;
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        subscribe();
+      }
+    };
     subscribe();
     window.addEventListener('online', subscribe);
+    window.addEventListener('offline', unsubscribe);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('online', subscribe);
-      if (unsub) unsub();
+      window.removeEventListener('offline', unsubscribe);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribe();
     };
   }, []);
 

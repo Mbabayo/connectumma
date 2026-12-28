@@ -19,9 +19,31 @@ export interface PaystackWebhookPayload {
     channel?: unknown;
     customer?: {
       email?: unknown;
+      customer_code?: unknown;
+    };
+    dedicated_account?: {
+      id?: unknown;
+      account_number?: unknown;
+      account_name?: unknown;
+      bank?: {
+        name?: unknown;
+        slug?: unknown;
+      };
     };
     metadata?: Record<string, unknown>;
   };
+}
+
+export interface DedicatedAccountWebhookEvent {
+  event: 'dedicatedaccount.assign.success' | 'dedicatedaccount.assign.failed';
+  customerCode?: string;
+  customerEmail?: string;
+  dvaId?: string;
+  accountNumber?: string;
+  accountName?: string;
+  bankName?: string;
+  bankSlug?: string;
+  reason?: string;
 }
 
 export interface VerifiedPaystackTransaction {
@@ -33,6 +55,9 @@ export interface VerifiedPaystackTransaction {
   status: string;
   channel?: string;
   paidAt?: string;
+  customerEmail?: string;
+  customerCode?: string;
+  metadata?: Record<string, unknown>;
   gatewayVerified: boolean;
 }
 
@@ -40,6 +65,7 @@ export interface PaystackWebhookHandlers {
   onChargeSuccess?: (tx: VerifiedPaystackTransaction) => Promise<void> | void;
   onChargeFailed?: (tx: VerifiedPaystackTransaction) => Promise<void> | void;
   onTransferEvent?: (event: string, reference: string, status: string) => Promise<void> | void;
+  onDedicatedAccountEvent?: (ev: DedicatedAccountWebhookEvent) => Promise<void> | void;
 }
 
 const processedEventKeys = new Map<string, number>();
@@ -170,7 +196,10 @@ export function registerPaystackWebhookRoutes(
     '/api/webhooks/paystack',
     express.raw({ type: 'application/json', limit: '1mb' }),
     async (req: Request, res: Response) => {
-      const webhookSecret = process.env['PAYSTACK_WEBHOOK_SECRET']?.trim() || '';
+      const webhookSecret =
+        process.env['PAYSTACK_WEBHOOK_SECRET']?.trim() ||
+        process.env['PAYSTACK_SECRET_KEY']?.trim() ||
+        '';
       if (!webhookSecret) {
         res.status(503).json({ error: 'Paystack webhook secret is not configured on the server.' });
         return;
@@ -197,9 +226,55 @@ export function registerPaystackWebhookRoutes(
       }
 
       const eventName = typeof payload.event === 'string' ? payload.event.trim() : '';
+      if (!eventName) {
+        res.status(400).json({ error: 'Missing required webhook event.' });
+        return;
+      }
+
+      // Dedicated Virtual Account lifecycle events do not include a transaction reference
+      if (
+        eventName === 'dedicatedaccount.assign.success' ||
+        eventName === 'dedicatedaccount.assign.failed'
+      ) {
+        try {
+          const customerCode =
+            typeof payload.data?.customer?.customer_code === 'string'
+              ? payload.data.customer.customer_code.trim()
+              : undefined;
+          const customerEmail =
+            typeof payload.data?.customer?.email === 'string'
+              ? payload.data.customer.email.trim().toLowerCase()
+              : undefined;
+          const dva = payload.data?.dedicated_account;
+          const ev: DedicatedAccountWebhookEvent = {
+            event: eventName,
+            customerCode,
+            customerEmail,
+            dvaId: dva?.id !== undefined ? String(dva.id) : undefined,
+            accountNumber:
+              typeof dva?.account_number === 'string' ? dva.account_number.trim() : undefined,
+            accountName:
+              typeof dva?.account_name === 'string' ? dva.account_name.trim() : undefined,
+            bankName:
+              typeof dva?.bank?.name === 'string' ? dva.bank.name.trim() : undefined,
+            bankSlug:
+              typeof dva?.bank?.slug === 'string' ? dva.bank.slug.trim() : undefined,
+            reason:
+              typeof payload.data?.status === 'string' ? payload.data.status.trim() : undefined,
+          };
+          if (handlers.onDedicatedAccountEvent) {
+            await handlers.onDedicatedAccountEvent(ev);
+          }
+          res.status(200).json({ received: true });
+        } catch {
+          res.status(500).json({ error: 'Unable to process dedicated account event.' });
+        }
+        return;
+      }
+
       const reference = getValidatedReference(payload.data?.reference);
-      if (!eventName || !reference) {
-        res.status(400).json({ error: 'Missing required webhook event or transaction reference.' });
+      if (!reference) {
+        res.status(400).json({ error: 'Missing required transaction reference.' });
         return;
       }
 
@@ -241,6 +316,18 @@ export function registerPaystackWebhookRoutes(
               status: confirm.status || status,
               channel,
               paidAt,
+              customerEmail:
+                typeof payload.data?.customer?.email === 'string'
+                  ? payload.data.customer.email.trim().toLowerCase()
+                  : undefined,
+              customerCode:
+                typeof payload.data?.customer?.customer_code === 'string'
+                  ? payload.data.customer.customer_code.trim()
+                  : undefined,
+              metadata:
+                payload.data?.metadata && typeof payload.data.metadata === 'object'
+                  ? payload.data.metadata
+                  : undefined,
               gatewayVerified: confirm.verified,
             };
             if (handlers.onChargeSuccess) {

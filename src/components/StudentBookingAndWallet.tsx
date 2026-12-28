@@ -23,6 +23,11 @@ import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { SURAHS } from '../data/quranMeta';
 import { TeacherPricingConfig } from './StudentSubscriptionPanel';
+import {
+  OfficialFundingAccountCard,
+  useWalletFundingInfo,
+} from './OfficialFundingAccountCard';
+import { PaystackVirtualAccountCard } from './PaystackVirtualAccountCard';
 
 export interface StudentWalletState {
   uid: string;
@@ -147,6 +152,7 @@ export function StudentWalletCard({
   );
   const [paymentRef, setPaymentRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const { info: fundingInfo } = useWalletFundingInfo();
 
   // Auto-create student wallet at 0 balance for verified students
   useEffect(() => {
@@ -295,6 +301,15 @@ export function StudentWalletCard({
             </button>
           </div>
         </div>
+
+        <PaystackVirtualAccountCard compact />
+
+        <OfficialFundingAccountCard
+          info={fundingInfo}
+          fallbackInstructions={pricing.paymentInstructions}
+          compact
+          onCopied={showToast}
+        />
       </section>
 
       {depositModalOpen && (
@@ -320,12 +335,14 @@ export function StudentWalletCard({
             </header>
 
             <div className="p-5 space-y-4">
-              <div className="p-3.5 rounded-2xl uc-surface-alt border uc-border text-xs space-y-1">
-                <div className="font-bold">Official Transfer Instructions</div>
-                <p className="uc-text-muted leading-relaxed whitespace-pre-line">
-                  {pricing.paymentInstructions}
-                </p>
-              </div>
+              <PaystackVirtualAccountCard compact />
+
+              <OfficialFundingAccountCard
+                info={fundingInfo}
+                fallbackInstructions={pricing.paymentInstructions}
+                compact
+                onCopied={showToast}
+              />
 
               <form onSubmit={submitDeposit} className="space-y-3">
                 <div className="grid grid-cols-2 gap-3">

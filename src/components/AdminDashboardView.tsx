@@ -29,6 +29,8 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { BOOK_CATEGORIES } from '../data/islamicContent';
 import { FbLiveAdminPanel } from './fblive/FbLiveAdminPanel';
 import { AudioAdminPanel } from './audio/AudioAdminPanel';
+import { AdminUsersPanel } from './admin/AdminUsersPanel';
+import { AdminWalletAccountPanel } from './admin/AdminWalletAccountPanel';
 
 interface FlagRow {
   id: string;
@@ -98,7 +100,7 @@ interface DepositRequestRow {
 }
 
 export function AdminDashboardView() {
-  const { user, isAdmin, showToast } = useApp();
+  const { user, sqlUser, isAdmin, showToast } = useApp();
   const [stats, setStats] = useState({
     users: 0,
     announcements: 0,
@@ -148,7 +150,7 @@ export function AdminDashboardView() {
   const [bookLicense, setBookLicense] = useState('Public Domain / Authorised');
 
   const loadData = async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || !user) return;
     try {
       const [uSnap, aSnap, bSnap, fSnap, tSnap, pSnap, sSnap, wSnap, wbSnap, depSnap] = await Promise.all([
         getDocs(query(collection(db, 'users'), limit(100))),
@@ -293,9 +295,9 @@ export function AdminDashboardView() {
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+  }, [isAdmin, user]);
 
-  if (!isAdmin || !user) {
+  if (!isAdmin || (!user && !sqlUser)) {
     return (
       <div className="uc-surface rounded-2xl p-10 text-center space-y-2">
         <ShieldCheck className="w-8 h-8 mx-auto uc-text-muted" />
@@ -307,6 +309,7 @@ export function AdminDashboardView() {
 
   const savePricingConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     setSavingPricing(true);
     try {
       await setDoc(doc(db, 'appConfig', 'teacherPricing'), {
@@ -337,6 +340,7 @@ export function AdminDashboardView() {
   };
 
   const reviewSubRequest = async (req: SubRequestRow, decision: 'approved' | 'rejected') => {
+    if (!user) return;
     const note = (subNotes[req.id] ?? req.reviewNote ?? '').trim().slice(0, 500);
     try {
       await updateDoc(doc(db, 'subscriptionRequests', req.id), {
@@ -383,6 +387,7 @@ export function AdminDashboardView() {
     dep: DepositRequestRow,
     decision: 'approved' | 'rejected'
   ) => {
+    if (!user) return;
     const note = (depositNotes[dep.id] ?? dep.reviewNote ?? '').trim().slice(0, 500);
     const depRef = doc(db, 'walletDeposits', dep.id);
     const walletRef = doc(db, 'studentWallets', dep.studentUid);
@@ -447,6 +452,7 @@ export function AdminDashboardView() {
     entry: WalletEntryRow,
     decision: 'approved' | 'paid' | 'rejected'
   ) => {
+    if (!user) return;
     const note = (walletNotes[entry.id] ?? entry.reviewNote ?? '').trim().slice(0, 500);
     const rawAmt = walletAmounts[entry.id];
     const finalAmount =
@@ -475,6 +481,7 @@ export function AdminDashboardView() {
   };
 
   const reviewTeacherApp = async (app: TeacherAppRow, decision: 'approved' | 'rejected') => {
+    if (!user) return;
     const note = (reviewNotes[app.uid] ?? app.reviewNote ?? '').trim().slice(0, 500);
     try {
       await updateDoc(doc(db, 'teacherApplications', app.uid), {
@@ -498,6 +505,7 @@ export function AdminDashboardView() {
 
   const publishAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     const id = `ann_${Date.now()}`;
     try {
       await setDoc(doc(db, 'announcements', id), {
@@ -590,6 +598,20 @@ export function AdminDashboardView() {
         </div>
       </section>
 
+      {/* BUILT-IN SQL USER CONTROL & ALL USER ACTIVITIES PANEL */}
+      <AdminUsersPanel />
+
+      {/* OFFICIAL WALLET FUNDING ACCOUNT NUMBER & SQL DEPOSIT APPROVALS */}
+      <AdminWalletAccountPanel />
+
+      {!user && (
+        <div className="uc-surface rounded-2xl p-4 border uc-border text-xs uc-text-muted">
+          You are signed in with your built-in administrator account. User profile editing, password resets, account deletion, and activity logs above are active right now. The live Firestore payment, teacher, and catalog queues below appear when signed in with an authorised Google/Firebase administrator account.
+        </div>
+      )}
+
+      {user && (
+      <>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {[
           ['Registered Users', stats.users],
@@ -1182,6 +1204,8 @@ export function AdminDashboardView() {
 
       <AudioAdminPanel />
       <FbLiveAdminPanel />
+      </>
+      )}
     </div>
   );
 }
