@@ -1,9 +1,24 @@
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
 const RELOAD_GUARD_KEY = 'uc_chunk_reload_at';
 const RELOAD_COOLDOWN_MS = 15_000;
+
+// Register the offline-capable service worker so installed/mobile apps open without internet
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  try {
+    registerSW({
+      immediate: true,
+      onRegisterError() {
+        // Ignore registration errors in restricted preview frames
+      },
+    });
+  } catch {
+    // Ignore unsupported environments
+  }
+}
 
 function showBootFallback(message: string) {
   const root = document.getElementById('root');
@@ -41,6 +56,10 @@ function showBootFallback(message: string) {
 
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    showBootFallback('This section needs to be opened once while online before it is available offline.');
+    return;
+  }
   try {
     const lastReload = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
     if (Date.now() - lastReload > RELOAD_COOLDOWN_MS) {

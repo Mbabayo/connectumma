@@ -31,6 +31,9 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 export function ProfileView() {
   const {
     user,
+    sqlUser,
+    sqlHasAdmin,
+    sqlAdminEmail,
     isAdmin,
     prefs,
     updatePrefs,
@@ -38,8 +41,9 @@ export function ProfileView() {
     removeBookmark,
     calculations,
     loginWithGoogle,
-    loginWithUsername,
+    loginWithIdentifier,
     registerWithUsername,
+    setupFirstAdmin,
     resendVerificationEmail,
     refreshAuthUser,
     logout,
@@ -58,15 +62,23 @@ export function ProfileView() {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>(preferredAuthMode);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [signupLanguage, setSignupLanguage] = useState<AppLanguage>(prefs.language);
   const [showPassword, setShowPassword] = useState(false);
+  const [showAdminSetup, setShowAdminSetup] = useState(false);
+  const [adminSetupPassword, setAdminSetupPassword] = useState('');
+  const [adminSetupConfirm, setAdminSetupConfirm] = useState('');
   const [localFormError, setLocalFormError] = useState<string | null>(null);
 
   const isUsernameUser = isUsernameAccountEmail(user?.email);
-  const displayUsername = extractUsernameFromEmail(user?.email);
-  const hasActiveAccount = Boolean(user && (user.emailVerified || isUsernameUser));
+  const displayUsername = sqlUser?.username ?? extractUsernameFromEmail(user?.email);
+  const signedInName = user?.displayName || sqlUser?.fullName || null;
+  const signedInEmail = user?.email || sqlUser?.email || null;
+  const signedInId = user?.uid || sqlUser?.id || '';
+  const isSignedIn = Boolean(user || sqlUser);
+  const hasActiveAccount = Boolean((user && (user.emailVerified || isUsernameUser)) || sqlUser);
 
   useEffect(() => {
     setAuthMode(preferredAuthMode);
@@ -82,14 +94,23 @@ export function ProfileView() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalFormError(null);
-    const clean = normalizeUsername(username);
-    if (!isValidUsername(clean)) {
-      setLocalFormError('Username must be 3–24 characters using letters, numbers, ., _, or -.');
-      return;
-    }
     if (authMode === 'login') {
-      await loginWithUsername(clean, password);
+      const trimmed = username.trim();
+      if (!trimmed) {
+        setLocalFormError('Please enter your username or email address.');
+        return;
+      }
+      await loginWithIdentifier(trimmed, password);
     } else {
+      const clean = normalizeUsername(username);
+      if (!isValidUsername(clean)) {
+        setLocalFormError('Username must be 3–24 characters using letters, numbers, ., _, or -.');
+        return;
+      }
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setLocalFormError('Please enter a valid email address or leave it blank.');
+        return;
+      }
       if (password.length < 8) {
         setLocalFormError('Password must be at least 8 characters long.');
         return;
@@ -98,8 +119,22 @@ export function ProfileView() {
         setLocalFormError('Passwords do not match. Please re-enter them.');
         return;
       }
-      await registerWithUsername(name, clean, password, signupLanguage);
+      await registerWithUsername(name, clean, password, signupLanguage, email);
     }
+  };
+
+  const handleAdminSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalFormError(null);
+    if (adminSetupPassword.length < 8) {
+      setLocalFormError('Admin password must be at least 8 characters long.');
+      return;
+    }
+    if (adminSetupPassword !== adminSetupConfirm) {
+      setLocalFormError('Admin passwords do not match.');
+      return;
+    }
+    await setupFirstAdmin(adminSetupPassword);
   };
 
   return (
@@ -117,11 +152,13 @@ export function ProfileView() {
             )}
             <div>
               <h1 className="text-xl md:text-2xl font-bold">
-                {user ? user.displayName || 'Muslim User' : 'Guest Mode'}
+                {isSignedIn ? signedInName || 'Muslim User' : 'Guest Mode'}
               </h1>
               <p className="text-xs text-emerald-100 mt-0.5">
-                {user
-                  ? `${displayUsername ? `@${displayUsername}` : user.email}${isAdmin ? ' · Administrator' : ''}`
+                {isSignedIn
+                  ? `${displayUsername ? `@${displayUsername}` : signedInEmail || ''}${
+                      signedInEmail && displayUsername ? ` · ${signedInEmail}` : ''
+                    }${isAdmin ? ' · Administrator' : ''}`
                   : 'Basic Qur\'an and prayer times work without an account. Sign up with a username or Google to sync and open your wallet.'}
               </p>
             </div>
@@ -135,7 +172,7 @@ export function ProfileView() {
                 <ShieldCheck className="w-4 h-4" /> Admin Dashboard
               </button>
             )}
-            {user && (
+            {isSignedIn && (
               <button
                 onClick={logout}
                 className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
@@ -150,7 +187,7 @@ export function ProfileView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Account & Language / Madhhab Settings */}
         <div className="lg:col-span-6 space-y-5">
-          {hasActiveAccount && user && (
+          {hasActiveAccount && isSignedIn && (
             <section className="uc-surface rounded-2xl p-5 border border-[#0B5D3B]/30 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -165,7 +202,7 @@ export function ProfileView() {
                       </span>
                     </div>
                     <p className="text-[11px] uc-text-muted font-mono truncate">
-                      ID: {user.uid.slice(0, 12)}…
+                      ID: {signedInId.slice(0, 14)}…
                     </p>
                   </div>
                 </div>
@@ -256,7 +293,7 @@ export function ProfileView() {
             </section>
           )}
 
-          {!user && (
+          {!isSignedIn && (
             <section className="uc-surface rounded-2xl p-6 space-y-4">
               {/* Clear Self Sign-Up / Sign In Tab Switcher */}
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl uc-surface-alt border uc-border">
@@ -287,7 +324,7 @@ export function ProfileView() {
                 <p className="text-xs uc-text-muted mt-0.5">
                   {authMode === 'signup'
                     ? 'Create your free account with a username — your digital wallet (₦0.00 NGN) opens automatically.'
-                    : 'Sign in with Google or your username and password.'}
+                    : 'Sign in with Google, your @username, or your email address (including Admin).'}
                 </p>
               </div>
 
@@ -303,7 +340,7 @@ export function ProfileView() {
 
               <div className="relative text-center text-xs uc-text-muted flex items-center gap-3">
                 <span className="h-px flex-1 bg-current opacity-15" />
-                <span>{authMode === 'signup' ? 'or sign up with username' : 'or with username'}</span>
+                <span>{authMode === 'signup' ? 'or sign up with username' : 'or with username / email'}</span>
                 <span className="h-px flex-1 bg-current opacity-15" />
               </div>
 
@@ -339,26 +376,58 @@ export function ProfileView() {
 
                 <div>
                   <label className="block text-[11px] font-semibold uc-text-muted mb-1">
-                    Username (3–24 letters, numbers, ., _, -)
+                    {authMode === 'login'
+                      ? 'Username or Email Address'
+                      : 'Username (3–24 letters, numbers, ., _, -)'}
                   </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold uc-text-muted">
-                      @
-                    </span>
+                  {authMode === 'login' ? (
                     <input
                       required
                       type="text"
-                      minLength={3}
-                      maxLength={24}
+                      maxLength={120}
                       autoComplete="username"
                       autoCapitalize="none"
                       value={username}
                       onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
-                      placeholder="e.g. ahmad_musa"
-                      className="w-full pl-8 pr-3.5 py-2.5 text-sm rounded-xl uc-surface-alt border uc-border"
+                      placeholder="e.g. ahmad_musa or abuahmadpos@gmail.com"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl uc-surface-alt border uc-border"
+                    />
+                  ) : (
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold uc-text-muted">
+                        @
+                      </span>
+                      <input
+                        required
+                        type="text"
+                        minLength={3}
+                        maxLength={24}
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                        placeholder="e.g. ahmad_musa"
+                        className="w-full pl-8 pr-3.5 py-2.5 text-sm rounded-xl uc-surface-alt border uc-border"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {authMode === 'signup' && (
+                  <div>
+                    <label className="block text-[11px] font-semibold uc-text-muted mb-1">
+                      Email Address (optional)
+                    </label>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value.trim())}
+                      placeholder="you@example.com (optional)"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl uc-surface-alt border uc-border"
                     />
                   </div>
-                </div>
+                )}
 
                 <div>
                   <label className="block text-[11px] font-semibold uc-text-muted mb-1">
@@ -407,14 +476,14 @@ export function ProfileView() {
                   className="w-full py-2.5 rounded-xl uc-btn-primary font-bold text-sm hover:opacity-95 shadow-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-opacity"
                 >
                   {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {authMode === 'login' ? 'Sign In with Username' : 'Create Free Account'}
+                  {authMode === 'login' ? 'Sign In' : 'Create Free Account'}
                 </button>
               </form>
 
               <div className="flex items-center justify-between text-xs uc-text-muted">
                 {authMode === 'login' ? (
                   <>
-                    <span className="text-[11px]">No email needed to sign in.</span>
+                    <span className="text-[11px]">Use your username or email.</span>
                     <button
                       type="button"
                       onClick={() => switchMode('signup')}
@@ -429,6 +498,62 @@ export function ProfileView() {
                   </span>
                 )}
               </div>
+
+              {sqlHasAdmin === false && (
+                <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>First-Time Admin Setup</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalFormError(null);
+                        clearAuthError();
+                        setShowAdminSetup((v) => !v);
+                      }}
+                      className="text-[11px] font-bold uc-gold-text hover:underline cursor-pointer"
+                    >
+                      {showAdminSetup ? 'Hide' : 'Set Admin Password'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] uc-text-muted">
+                    No admin password is set yet for <strong>{sqlAdminEmail}</strong> (username: <strong>admin</strong>). Claim it once below — it locks automatically after setup.
+                  </p>
+                  {showAdminSetup && (
+                    <form onSubmit={handleAdminSetupSubmit} className="space-y-2 pt-1">
+                      <input
+                        required
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={adminSetupPassword}
+                        onChange={(e) => setAdminSetupPassword(e.target.value)}
+                        placeholder="Choose admin password (min 8 chars)"
+                        className="w-full px-3 py-2 text-xs rounded-lg uc-surface border uc-border"
+                      />
+                      <input
+                        required
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={adminSetupConfirm}
+                        onChange={(e) => setAdminSetupConfirm(e.target.value)}
+                        placeholder="Confirm admin password"
+                        className="w-full px-3 py-2 text-xs rounded-lg uc-surface border uc-border"
+                      />
+                      <button
+                        type="submit"
+                        disabled={authLoading}
+                        className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+                      >
+                        Claim &amp; Activate Admin Account
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
 
               {(localFormError || authError) && (
                 <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/40 text-amber-800 dark:text-amber-200 text-xs space-y-2.5">

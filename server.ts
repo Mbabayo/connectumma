@@ -8,6 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import { registerFacebookLiveRoutes, type VerifiedUser } from './server/fbLiveRoutes.ts';
 import { registerPaystackWebhookRoutes } from './server/paystackWebhookRoutes.ts';
+import { registerSqlAuthRoutes } from './server/sqlAuthRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -806,6 +807,7 @@ async function verifyFbLiveUser(
 
 registerFacebookLiveRoutes(app, verifyFbLiveUser);
 registerPaystackWebhookRoutes(app);
+registerSqlAuthRoutes(app);
 
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;
@@ -886,7 +888,12 @@ export class ErrorOverlay extends HTMLElement {}
       express.static(staticRoot, {
         index: false,
         setHeaders(res, filePath) {
-          if (filePath.endsWith('index.html')) {
+          if (
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('registerSW.js') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
           }
         },

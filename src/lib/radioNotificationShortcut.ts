@@ -60,15 +60,11 @@ async function getActiveServiceWorkerReg(): Promise<ServiceWorkerRegistration | 
     const existing = await navigator.serviceWorker.getRegistration();
     if (existing?.active) return existing;
 
-    // Explicitly register our lightweight notification SW if none is active yet
-    const reg = await navigator.serviceWorker.register('./uc-notif-sw.js');
-    if (reg.active) return reg;
-
     const ready = await Promise.race<ServiceWorkerRegistration | null>([
       navigator.serviceWorker.ready,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
     ]);
-    return ready || reg;
+    return ready || existing || null;
   } catch {
     return null;
   }

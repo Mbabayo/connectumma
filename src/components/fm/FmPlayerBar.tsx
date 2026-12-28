@@ -194,7 +194,7 @@ export function FmPlayerBar({
     <>
       {/* Persistent Bottom Mini-Player across all app routes */}
       {!playerExpanded && (
-        <div className="fixed left-0 right-0 bottom-15 md:bottom-0 z-40 px-2 md:px-4 pb-2 pointer-events-none no-print">
+        <div className="fixed left-0 right-0 bottom-15 md:bottom-14 z-40 px-2 md:px-4 pb-2 pointer-events-none no-print">
           <div className="max-w-3xl mx-auto pointer-events-auto rounded-2xl bg-gradient-to-r from-[#044726] via-[#075B30] to-[#044726] text-white border border-[#FACC15]/70 shadow-2xl px-3 py-2 flex items-center gap-3">
             <button
               type="button"

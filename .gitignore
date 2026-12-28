@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 .fb-live-vault.*
+/data/
+*.sqlite*

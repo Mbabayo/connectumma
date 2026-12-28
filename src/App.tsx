@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronUp,
   Clapperboard,
+  Coins,
   Download,
   Headphones,
   Home,
@@ -15,6 +16,7 @@ import {
   Radio,
   Repeat,
   Repeat1,
+  Scale,
   SkipForward,
   User,
   Video,
@@ -96,7 +98,7 @@ function BackgroundAudioMiniBar() {
 
   return (
     <div
-      className={`fixed left-2 right-2 bottom-[66px] md:left-auto md:right-5 md:bottom-5 md:w-[440px] z-40 rounded-2xl bg-gradient-to-r from-[#071A34] via-[#06243D] to-[#071A34] border border-[#FACC15]/80 shadow-2xl text-white overflow-hidden no-print ${hideOnDesktopAudio}`}
+      className={`fixed left-2 right-2 bottom-[66px] md:left-auto md:right-5 md:bottom-16 md:w-[440px] z-40 rounded-2xl bg-gradient-to-r from-[#071A34] via-[#06243D] to-[#071A34] border border-[#FACC15]/80 shadow-2xl text-white overflow-hidden no-print ${hideOnDesktopAudio}`}
     >
       <div className="px-2.5 py-2 flex items-center gap-2.5">
         <button
@@ -226,7 +228,7 @@ function BackgroundAudioMiniBar() {
 }
 
 function AppShell() {
-  const { route, setRoute, goBack, prefs, toast, user, setPreferredAuthMode } = useApp();
+  const { route, setRoute, goBack, prefs, toast, user, sqlUser, setPreferredAuthMode } = useApp();
   const [fmReportTarget, setFmReportTarget] = useState<{
     type: 'broadcast' | 'station' | 'recording';
     id: string;
@@ -244,6 +246,10 @@ function AppShell() {
   const videoLabel = prefs.language === 'ar' ? 'فيديو' : prefs.language === 'ha' ? 'Bidiyo' : 'Video';
   const mobileLiveLabel = prefs.language === 'ar' ? 'البث' : prefs.language === 'ha' ? 'Live FM' : 'Live FM';
   const fbLiveLabel = prefs.language === 'ar' ? 'فيسبوك لايف' : prefs.language === 'ha' ? 'FB Live' : 'FB Live';
+  const inheritanceShortLabel = prefs.language === 'ar' ? 'المواريث' : prefs.language === 'ha' ? 'Gado' : 'Inherit';
+  const zakatShortLabel = prefs.language === 'ar' ? 'الزكاة' : prefs.language === 'ha' ? 'Zakka' : 'Zakat';
+  const inheritanceFullLabel = prefs.language === 'ar' ? 'حاسبة المواريث' : prefs.language === 'ha' ? 'Lissafin Gado' : 'Inheritance Calculator';
+  const zakatFullLabel = prefs.language === 'ar' ? 'حاسبة الزكاة' : prefs.language === 'ha' ? 'Lissafin Zakka' : 'Zakat Calculator';
 
   const navTabs: { id: ActiveRoute; label: string; icon: React.ComponentType<{ className?: string }>; match?: ActiveRoute[] }[] = [
     { id: 'home', label: t.navHome, icon: Home },
@@ -256,13 +262,15 @@ function AppShell() {
     { id: 'fb-live', label: fbLiveLabel, icon: Video },
   ];
 
-  const mobileTabs: { id: ActiveRoute; label: string; icon: React.ComponentType<{ className?: string }>; match?: ActiveRoute[] }[] = [
+  const mobileTabs: { id: ActiveRoute; label: string; title?: string; icon: React.ComponentType<{ className?: string }>; match?: ActiveRoute[] }[] = [
     { id: 'home', label: t.navHome, icon: Home },
     { id: 'quran', label: t.navQuran, icon: BookOpen, match: ['quran', 'recitation', 'hifz', 'teachers'] },
     { id: 'audio', label: audioLabel, icon: Headphones },
     { id: 'video-quran', label: videoLabel, icon: Clapperboard },
     { id: 'live-fm', label: mobileLiveLabel, icon: Radio },
     { id: 'fb-live', label: fbLiveLabel, icon: Video },
+    { id: 'inheritance', label: inheritanceShortLabel, title: inheritanceFullLabel, icon: Scale },
+    { id: 'zakat', label: zakatShortLabel, title: zakatFullLabel, icon: Coins },
   ];
 
   const isActive = (tab: (typeof navTabs)[number]) =>
@@ -336,12 +344,12 @@ function AppShell() {
             <div className="flex items-center justify-end">
               <button
                 onClick={() => {
-                  if (!user) setPreferredAuthMode('signup');
+                  if (!user && !sqlUser) setPreferredAuthMode('signup');
                   setRoute('profile');
                 }}
                 className="px-3.5 sm:px-4 py-2 rounded-xl uc-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                {user ? t.navProfile : prefs.language === 'ar' ? 'تسجيل' : prefs.language === 'ha' ? 'Yi Rajista' : 'Sign Up'}
+                {user || sqlUser ? t.navProfile : prefs.language === 'ar' ? 'تسجيل' : prefs.language === 'ha' ? 'Yi Rajista' : 'Sign Up'}
               </button>
             </div>
           </div>
@@ -408,7 +416,7 @@ function AppShell() {
 
       {/* Offline Banner */}
       {!isOnline && (
-        <div className="fixed bottom-20 md:bottom-5 left-4 z-40 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg">
+        <div className="fixed bottom-20 md:bottom-16 left-4 z-40 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg">
           <WifiOff className="w-3.5 h-3.5" />
           Offline Mode — Playing saved Qur&apos;an Audio, Video &amp; Azkar
         </div>
@@ -416,7 +424,7 @@ function AppShell() {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#063B25] text-white text-xs font-semibold shadow-lg">
+        <div className="fixed bottom-20 md:bottom-16 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#063B25] text-white text-xs font-semibold shadow-lg">
           {toast}
         </div>
       )}
@@ -435,21 +443,56 @@ function AppShell() {
         }}
       />
 
+      {/* Desktop Bottom Calculator Shortcuts Bar */}
+      <nav
+        aria-label="Calculator shortcuts"
+        className="hidden md:flex fixed bottom-0 left-0 right-0 z-30 h-12 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 items-center justify-center gap-3 px-6 no-print"
+      >
+        <button
+          type="button"
+          onClick={() => setRoute('inheritance')}
+          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+            route === 'inheritance'
+              ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/70'
+              : 'border-white/15 text-emerald-50 hover:bg-white/10'
+          }`}
+        >
+          <Scale className="w-4 h-4 shrink-0" />
+          <span>{inheritanceFullLabel}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRoute('zakat')}
+          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+            route === 'zakat'
+              ? 'bg-[#FACC15]/15 text-[#FACC15] border-[#FACC15]/70'
+              : 'border-white/15 text-emerald-50 hover:bg-white/10'
+          }`}
+        >
+          <Coins className="w-4 h-4 shrink-0" />
+          <span>{zakatFullLabel}</span>
+        </button>
+      </nav>
+
       {/* Mobile Bottom Navigation Bar — Deep Emerald with Gold Active Highlight */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 no-print">
-        <div className="grid grid-cols-6 h-15">
+        <div className="grid grid-cols-8 h-15">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const active = isActive(tab);
+            const fullLabel = tab.title || tab.label;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setRoute(tab.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+                aria-label={fullLabel}
+                title={fullLabel}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold cursor-pointer transition-colors ${
                   active ? 'text-[#FACC15]' : 'text-emerald-100/85'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-4.5 h-4.5 shrink-0" />
                 <span className="truncate max-w-full px-0.5">{tab.label}</span>
               </button>
             );

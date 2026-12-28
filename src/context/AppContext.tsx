@@ -95,6 +95,16 @@ export interface WalletSummary {
   totalSpent: number;
 }
 
+export interface SqlAuthUser {
+  id: string;
+  fullName: string;
+  username: string | null;
+  email: string | null;
+  role: 'user' | 'admin';
+  language: AppLanguage;
+  createdAt: string;
+}
+
 export interface UserPreferences {
   language: AppLanguage;
   themeId: string;
@@ -141,6 +151,9 @@ interface AppContextValue {
   goBack: () => void;
   canGoBack: boolean;
   user: User | null;
+  sqlUser: SqlAuthUser | null;
+  sqlHasAdmin: boolean | null;
+  sqlAdminEmail: string;
   authReady: boolean;
   isAdmin: boolean;
   prefs: UserPreferences;
@@ -162,7 +175,15 @@ interface AppContextValue {
   loginWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (name: string, email: string, password: string, language?: AppLanguage) => Promise<void>;
   loginWithUsername: (username: string, password: string) => Promise<void>;
-  registerWithUsername: (name: string, username: string, password: string, language?: AppLanguage) => Promise<void>;
+  loginWithIdentifier: (identifier: string, password: string) => Promise<void>;
+  registerWithUsername: (
+    name: string,
+    username: string,
+    password: string,
+    language?: AppLanguage,
+    email?: string
+  ) => Promise<void>;
+  setupFirstAdmin: (password: string, fullName?: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshAuthUser: () => Promise<void>;
@@ -196,6 +217,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [routeHistory, setRouteHistory] = useState<ActiveRoute[]>([]);
   const [user, setUser] = useState<User | null>(null);
+  const [sqlUser, setSqlUser] = useState<SqlAuthUser | null>(null);
+  const [sqlToken, setSqlToken] = useState<string | null>(null);
+  const [sqlHasAdmin, setSqlHasAdmin] = useState<boolean | null>(null);
+  const [sqlAdminEmail, setSqlAdminEmail] = useState<string>('abuahmadpos@gmail.com');
+  const [sqlWallet, setSqlWallet] = useState<WalletSummary | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [, setAuthRefreshTick] = useState(0);
@@ -248,6 +274,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore quota error
     }
   }, [prefs]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/status')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          hasAdminPassword?: boolean;
+          adminEmail?: string;
+        };
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        setSqlHasAdmin(Boolean(data.hasAdminPassword));
+        if (typeof data.adminEmail === 'string' && data.adminEmail.trim()) {
+          setSqlAdminEmail(data.adminEmail.trim().toLowerCase());
+        }
+      })
+      .catch(() => {
+        // Static hosting without Express backend
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const ensureUserWallet = useCallback(async (targetUser: User): Promise<WalletSummary | null> => {
     setWalletLoading(true);
@@ -662,39 +713,98 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithUsername = async (username: string, password: string) => {
+  const loginWithIdentifier = async (identifier: string, password: string) => {
     setAuthError(null);
-    const clean = normalizeUsername(username);
-    if (!isValidUsername(clean)) {
-      setAuthError('Enter a valid username (3–24 letters, numbers, ., _, or -).');
+    const raw = identifier.trim();
+    if (!raw || !password) {
+      setAuthError('Please enter your username (or email) and password.');
       return;
     }
     setAuthLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, usernameToAuthEmail(clean), password);
-      showToast(`Welcome back, @${clean}!`);
+      let sqlUnavailable = false;
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: raw, password }),
+        });
+        if (res.status === 404 || res.status === 502 || res.status === 503) {
+          sqlUnavailable = true;
+        } else {
+          const data = (await res.json().catch(() => ({}))) as {
+            token?: string;
+            user?: SqlAuthUser;
+            wallet?: WalletSummary;
+            error?: string;
+          };
+          if (!res.ok || !data.token || !data.user) {
+            setAuthError(data.error || 'Incorrect username/email or password. Please try again.');
+            return;
+          }
+          setSqlToken(data.token);
+          setSqlUser(data.user);
+          setSqlWallet(data.wallet ?? null);
+          if (data.user.language && data.user.language !== prefs.language) {
+            updatePrefs({ language: data.user.language });
+          }
+          showToast(
+            data.user.role === 'admin'
+              ? `Welcome back, Administrator ${data.user.fullName}!`
+              : `Welcome back, ${data.user.username ? `@${data.user.username}` : data.user.fullName}!`
+          );
+          return;
+        }
+      } catch {
+        sqlUnavailable = true;
+      }
+
+      if (sqlUnavailable) {
+        if (raw.includes('@') && !raw.startsWith('@')) {
+          await signInWithEmailAndPassword(auth, raw.toLowerCase(), password);
+          showToast('Signed in successfully');
+        } else {
+          const clean = normalizeUsername(raw);
+          if (!isValidUsername(clean)) {
+            setAuthError('Enter a valid username or email address.');
+            return;
+          }
+          await signInWithEmailAndPassword(auth, usernameToAuthEmail(clean), password);
+          showToast(`Welcome back, @${clean}!`);
+        }
+      }
     } catch (err) {
-      setAuthError(mapAuthError(err, 'Username sign-in failed.'));
+      setAuthError(mapAuthError(err, 'Sign-in failed.'));
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const loginWithUsername = async (username: string, password: string) => {
+    await loginWithIdentifier(username, password);
   };
 
   const registerWithUsername = async (
     name: string,
     username: string,
     password: string,
-    language?: AppLanguage
+    language?: AppLanguage,
+    email?: string
   ) => {
     setAuthError(null);
     const cleanName = name.trim().slice(0, 80);
     const clean = normalizeUsername(username);
+    const cleanEmail = (email ?? '').trim().toLowerCase();
     if (cleanName.length < 2) {
       setAuthError('Please enter your full name (at least 2 characters).');
       return;
     }
     if (!isValidUsername(clean)) {
       setAuthError('Username must be 3–24 characters using only letters, numbers, ., _, or -.');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Please enter a valid email address or leave it blank.');
       return;
     }
     if (password.length < 8) {
@@ -706,33 +816,112 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (language && language !== prefs.language) {
         updatePrefs({ language });
       }
-      const authEmail = usernameToAuthEmail(clean);
-      const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
-      await updateProfile(cred.user, { displayName: cleanName });
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        uid: cred.user.uid,
-        displayName: cleanName,
-        email: authEmail,
-        photoURL: '',
-        language: language || prefs.language,
-        themeId: prefs.themeId,
-        calculationMethod: prefs.calcMethod,
-        madhhab: prefs.madhhab,
-        arabicFontSize: prefs.arabicFontSize,
-        translationFontSize: prefs.translationFontSize,
-        selectedState: prefs.selectedState,
-        selectedLga: prefs.selectedLga,
-        selectedTown: prefs.selectedTown,
-        role: 'user',
-        favouriteReciters: prefs.favouriteReciters.slice(0, 10),
-        favouriteModules: [],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await ensureUserWallet(cred.user);
-      showToast(`Welcome @${clean}! Account & wallet are active.`);
+      let sqlUnavailable = false;
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: cleanName,
+            username: clean,
+            email: cleanEmail || undefined,
+            password,
+            language: language || prefs.language,
+          }),
+        });
+        if (res.status === 404 || res.status === 502 || res.status === 503) {
+          sqlUnavailable = true;
+        } else {
+          const data = (await res.json().catch(() => ({}))) as {
+            token?: string;
+            user?: SqlAuthUser;
+            wallet?: WalletSummary;
+            error?: string;
+          };
+          if (!res.ok || !data.token || !data.user) {
+            setAuthError(data.error || 'Registration failed. Please try again.');
+            return;
+          }
+          setSqlToken(data.token);
+          setSqlUser(data.user);
+          setSqlWallet(data.wallet ?? null);
+          showToast(`Welcome @${clean}! Account & ₦0.00 wallet are active.`);
+          return;
+        }
+      } catch {
+        sqlUnavailable = true;
+      }
+
+      if (sqlUnavailable) {
+        const authEmail = usernameToAuthEmail(clean);
+        const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
+        await updateProfile(cred.user, { displayName: cleanName });
+        await setDoc(doc(db, 'users', cred.user.uid), {
+          uid: cred.user.uid,
+          displayName: cleanName,
+          email: authEmail,
+          photoURL: '',
+          language: language || prefs.language,
+          themeId: prefs.themeId,
+          calculationMethod: prefs.calcMethod,
+          madhhab: prefs.madhhab,
+          arabicFontSize: prefs.arabicFontSize,
+          translationFontSize: prefs.translationFontSize,
+          selectedState: prefs.selectedState,
+          selectedLga: prefs.selectedLga,
+          selectedTown: prefs.selectedTown,
+          role: 'user',
+          favouriteReciters: prefs.favouriteReciters.slice(0, 10),
+          favouriteModules: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await ensureUserWallet(cred.user);
+        showToast(`Welcome @${clean}! Account & wallet are active.`);
+      }
     } catch (err) {
       setAuthError(mapAuthError(err, 'Registration failed.'));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const setupFirstAdmin = async (password: string, fullName?: string) => {
+    setAuthError(null);
+    if (password.length < 8) {
+      setAuthError('Admin password must be at least 8 characters long.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/admin-setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: (fullName || 'Administrator').trim(),
+          password,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        user?: SqlAuthUser;
+        wallet?: WalletSummary;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        if (res.status === 409) {
+          setSqlHasAdmin(true);
+        }
+        setAuthError(data.error || 'Unable to set up administrator account.');
+        return;
+      }
+      setSqlHasAdmin(true);
+      setSqlToken(data.token);
+      setSqlUser(data.user);
+      setSqlWallet(data.wallet ?? null);
+      showToast('Administrator account created and signed in!');
+    } catch {
+      setAuthError('Server is unreachable. Please ensure the app server is running.');
     } finally {
       setAuthLoading(false);
     }
@@ -820,9 +1009,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    await fbSignOut(auth);
+    const activeToken = sqlToken;
+    setSqlToken(null);
+    setSqlUser(null);
+    setSqlWallet(null);
+    if (activeToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {
+        // best effort
+      });
+    }
+    if (auth.currentUser) {
+      await fbSignOut(auth);
+    }
     showToast('Signed out');
   };
+
+  const effectiveIsAdmin = isAdmin || sqlUser?.role === 'admin';
+  const effectiveWallet = user ? wallet : sqlWallet;
 
   return (
     <AppContext.Provider
@@ -832,8 +1038,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         goBack,
         canGoBack,
         user,
+        sqlUser,
+        sqlHasAdmin,
+        sqlAdminEmail,
         authReady,
-        isAdmin,
+        isAdmin: effectiveIsAdmin,
         prefs,
         updatePrefs,
         theme,
@@ -846,13 +1055,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loginWithEmail,
         registerWithEmail,
         loginWithUsername,
+        loginWithIdentifier,
         registerWithUsername,
+        setupFirstAdmin,
         resetPassword,
         resendVerificationEmail,
         refreshAuthUser,
         logout,
         authLoading,
-        wallet,
+        wallet: effectiveWallet,
         walletLoading,
         preferredAuthMode,
         setPreferredAuthMode,
