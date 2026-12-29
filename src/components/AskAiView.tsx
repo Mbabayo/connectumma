@@ -7,11 +7,15 @@ import {
   Loader2,
   Send,
   AlertTriangle,
+  WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useOnlineStatus } from '../hooks/usePWAInstall';
 import { exportAiAnswerPdf } from '../lib/pdfExport';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+
+const AI_ANSWERS_LOCAL_KEY = 'uc_ai_answers_v1';
 
 interface StructuredAnswer {
   question: string;
@@ -33,15 +37,28 @@ const SAMPLE_PROMPTS = [
 
 export function AskAiView() {
   const { prefs, user, showToast } = useApp();
+  const isOnline = useOnlineStatus();
   const [question, setQuestion] = useState('');
   const [topic, setTopic] = useState<'general' | 'inheritance' | 'zakat'>('general');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [answers, setAnswers] = useState<StructuredAnswer[]>([]);
+  const [answers, setAnswers] = useState<StructuredAnswer[]>(() => {
+    try {
+      const saved = localStorage.getItem(AI_ANSWERS_LOCAL_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   const handleAsk = async (qText?: string) => {
     const q = (qText ?? question).trim();
     if (q.length < 2) return;
+    if (!isOnline) {
+      setError('Ask the Ummah AI is unavailable while offline. Connect to the internet to ask a new question.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -55,10 +72,24 @@ export function AskAiView() {
           history: answers.slice(-3).map((a) => ({ question: a.question, ruling: a.ruling })),
         }),
       });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
+        throw new Error(
+          'The Gemini AI server endpoint is not active on this static deployment (e.g., GitHub Pages). Your saved answers remain readable offline.'
+        );
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to answer right now.');
       const ans: StructuredAnswer = data.result;
-      setAnswers((prev) => [ans, ...prev]);
+      setAnswers((prev) => {
+        const next = [ans, ...prev].slice(0, 20);
+        try {
+          localStorage.setItem(AI_ANSWERS_LOCAL_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
       setQuestion('');
 
       if (user && user.emailVerified) {
@@ -154,17 +185,33 @@ export function AskAiView() {
           </span>
         </div>
 
+        {!isOnline && (
+          <div
+            role="status"
+            className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/60 dark:border-amber-700/60 text-amber-900 dark:text-amber-100 text-sm flex items-start gap-2.5"
+          >
+            <WifiOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>Offline Mode:</strong> Ask the Ummah AI (Gemini API) is unavailable without an internet connection. Previously saved answers below remain available offline.
+            </span>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row gap-3">
           <textarea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             rows={2}
-            placeholder="Ask an Islamic question in English, Hausa, or Arabic..."
+            placeholder={
+              isOnline
+                ? 'Ask an Islamic question in English, Hausa, or Arabic...'
+                : 'Reconnect to the internet to ask a new AI question...'
+            }
             className="flex-1 p-3.5 text-sm rounded-xl uc-surface-alt border uc-border focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
           />
           <button
             onClick={() => handleAsk()}
-            disabled={loading || !question.trim()}
+            disabled={loading || !question.trim() || !isOnline}
             className="px-6 py-3 rounded-xl uc-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-50 cursor-pointer"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

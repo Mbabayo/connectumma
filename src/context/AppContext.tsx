@@ -249,6 +249,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 const PREFS_STORAGE_KEY = 'uc_prefs_v1';
 const BOOKMARKS_LOCAL_KEY = 'uc_bookmarks_v1';
+const CALCULATIONS_LOCAL_KEY = 'uc_calculations_v1';
 
 /**
  * Detects when /api/* requests hit a static host (e.g. GitHub Pages returning 404/405/HTML)
@@ -305,7 +306,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return [];
     }
   });
-  const [calculations, setCalculations] = useState<SavedCalculationRecord[]>([]);
+  const [calculations, setCalculations] = useState<SavedCalculationRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem(CALCULATIONS_LOCAL_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [prefs, setPrefs] = useState<UserPreferences>(() => {
     try {
@@ -557,19 +566,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             querySafe(collection(db, 'users', u.uid, 'calculations'))
           );
           if (cSnap) {
-            setCalculations(
-              cSnap.docs.map((dc) => {
-                const x = dc.data();
-                return {
-                  id: dc.id,
-                  type: x.type === 'zakat' ? 'zakat' : 'inheritance',
-                  title: String(x.title ?? ''),
-                  currency: String(x.currency ?? 'NGN'),
-                  totalValue: Number(x.totalValue ?? 0),
-                  resultSummary: String(x.resultSummary ?? ''),
-                };
-              })
-            );
+            const remote = cSnap.docs.map((dc) => {
+              const x = dc.data();
+              return {
+                id: dc.id,
+                type: (x.type === 'zakat' ? 'zakat' : 'inheritance') as 'inheritance' | 'zakat',
+                title: String(x.title ?? ''),
+                currency: String(x.currency ?? 'NGN'),
+                totalValue: Number(x.totalValue ?? 0),
+                resultSummary: String(x.resultSummary ?? ''),
+              };
+            });
+            setCalculations((prev) => {
+              const seen = new Set(remote.map((r) => r.id));
+              const merged = [...remote, ...prev.filter((p) => !seen.has(p.id))].slice(0, 50);
+              try {
+                localStorage.setItem(CALCULATIONS_LOCAL_KEY, JSON.stringify(merged));
+              } catch {
+                // ignore storage quota errors
+              }
+              return merged;
+            });
           }
         } catch (err) {
           console.warn('Profile sync skipped:', err);
@@ -578,7 +595,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setIsAdmin(false);
         setWallet(null);
         setWalletLoading(false);
-        setCalculations([]);
       }
       setAuthReady(true);
     });
@@ -780,10 +796,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payload: Record<string, unknown>;
     }) => {
       const id = `${c.type}_${Date.now()}`;
-      setCalculations((prev) => [
-        { id, type: c.type, title: c.title, currency: c.currency, totalValue: c.totalValue, resultSummary: c.resultSummary },
-        ...prev,
-      ]);
+      setCalculations((prev) => {
+        const next = [
+          { id, type: c.type, title: c.title, currency: c.currency, totalValue: c.totalValue, resultSummary: c.resultSummary },
+          ...prev,
+        ].slice(0, 50);
+        try {
+          localStorage.setItem(CALCULATIONS_LOCAL_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
       if (user && user.emailVerified) {
         try {
           await setDoc(doc(db, 'users', user.uid, 'calculations', id), {
@@ -805,7 +829,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         target: c.title,
         details: `${c.currency} ${Number(c.totalValue || 0).toLocaleString()} — ${c.resultSummary}`.slice(0, 200),
       });
-      showToast(user ? 'Saved to your account' : 'Saved for this session (sign in to sync)');
+      showToast(user ? 'Saved to your device & account' : 'Saved offline on this device');
     },
     [user, showToast, logUserActivity]
   );

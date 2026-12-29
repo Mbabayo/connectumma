@@ -7,8 +7,10 @@ import {
   Volume2,
   CheckCircle2,
   Loader2,
+  WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useOnlineStatus } from '../hooks/usePWAInstall';
 import {
   fetchSurahWithTranslations,
   getInstantSurahVerses,
@@ -58,6 +60,7 @@ function playBeep() {
 
 export function RecitationCoachView() {
   const { prefs, user, showToast, setRoute } = useApp();
+  const isOnline = useOnlineStatus();
   const [surahNumber, setSurahNumber] = useState(1);
   const [verses, setVerses] = useState<QuranVerse[]>(
     () => getInstantSurahVerses(1) ?? OFFLINE_VERSES[1] ?? []
@@ -163,6 +166,10 @@ export function RecitationCoachView() {
 
   const runAnalysis = async (payload: { audioBase64?: string; mimeType?: string; recitedText?: string }) => {
     if (!verse) return;
+    if (!isOnline) {
+      setErrorMsg('AI Recitation Analysis (Gemini) is unavailable while offline. Connect to the internet and try again.');
+      return;
+    }
     setAnalyzing(true);
     setErrorMsg(null);
     try {
@@ -177,6 +184,10 @@ export function RecitationCoachView() {
           ...payload,
         }),
       });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
+        throw new Error('AI Recitation Analysis requires the live server and is not available on static GitHub Pages hosting.');
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Analysis failed');
       const parsed: RecitationAnalysisResult = data.result;
@@ -218,6 +229,9 @@ export function RecitationCoachView() {
     try {
       let src = ttsCacheRef.current.get(cacheKey);
       if (!src) {
+        if (!isOnline) {
+          throw new Error('Offline');
+        }
         const res = await fetch('/api/ai/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -228,6 +242,10 @@ export function RecitationCoachView() {
               : 'Clear measured Qur\'anic Arabic teacher',
           }),
         });
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
+          throw new Error('TTS unavailable on static hosting');
+        }
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Audio error');
         src = `data:${data.mimeType};base64,${data.audioBase64}`;
@@ -265,6 +283,18 @@ export function RecitationCoachView() {
           </button>
         </div>
       </section>
+
+      {!isOnline && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/60 dark:border-amber-700/60 text-amber-900 dark:text-amber-100 text-sm flex items-start gap-2.5"
+        >
+          <WifiOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <span>
+            <strong>Offline Mode:</strong> AI Recitation Analysis and voice pronunciation (Gemini API) are unavailable without an internet connection. You can still browse and read the Qur&apos;an verses below offline.
+          </span>
+        </div>
+      )}
 
       {/* Selector & Mode */}
       <section className="uc-surface rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4">

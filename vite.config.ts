@@ -17,39 +17,17 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: 'auto',
-        manifest: {
-          id: './',
-          name: 'UMMAH CONNECT',
-          short_name: 'UmmahConnect',
-          description:
-            'Read the Holy Qur\'an, listen to curated recitations, check prayer times, and use daily Azkar offline.',
-          theme_color: '#0B5D3B',
-          background_color: '#071A34',
-          display: 'standalone',
-          orientation: 'portrait-primary',
-          start_url: './',
-          scope: './',
-          icons: [
-            {
-              src: 'pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: 'pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: 'pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        filename: 'sw.js',
+        manifest: false,
+        includeAssets: [
+          'manifest.json',
+          'apple-touch-icon.png',
+          'icon.svg',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'uc-notif-sw.js',
+        ],
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           globIgnores: [
