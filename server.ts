@@ -9,6 +9,7 @@ import firebaseConfig from './firebase-applet-config.json' with { type: 'json' }
 import { registerFacebookLiveRoutes, type VerifiedUser } from './server/fbLiveRoutes.ts';
 import { registerPaystackWebhookRoutes } from './server/paystackWebhookRoutes.ts';
 import { registerSqlAuthRoutes } from './server/sqlAuthRoutes.ts';
+import { registerApkDistributionRoutes } from './server/apkDistributionRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,7 +22,10 @@ app.use((req, res, next) => {
   if (
     req.path === '/api/fb-live/webhook' ||
     req.path === '/api/webhooks/paystack' ||
-    (req.path.startsWith('/api/fb-live/stream/') && req.path.endsWith('/chunk'))
+    (req.path.startsWith('/api/fb-live/stream/') && req.path.endsWith('/chunk')) ||
+    (req.method === 'PUT' &&
+      req.path.startsWith('/api/admin/apk/releases/') &&
+      (req.path.endsWith('/file') || req.path.endsWith('/icon')))
   ) {
     next();
     return;
@@ -808,6 +812,7 @@ async function verifyFbLiveUser(
 registerFacebookLiveRoutes(app, verifyFbLiveUser);
 const sqlAuth = registerSqlAuthRoutes(app, undefined, { verifyFirebaseIdToken });
 registerPaystackWebhookRoutes(app, sqlAuth.paystackHandlers);
+registerApkDistributionRoutes(app, { db: sqlAuth.db, requireAdmin: sqlAuth.requireAdmin });
 
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;

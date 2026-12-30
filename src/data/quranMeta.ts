@@ -243,12 +243,20 @@ export const OFFLINE_VERSES: Record<number, QuranVerse[]> = {
 const memCache = new Map<number, QuranVerse[]>();
 const cachedSurahSet = new Set<number>(Object.keys(OFFLINE_VERSES).map(Number));
 
+const AR_DIACRITICS = '[\\u0610-\\u061A\\u0640\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]*';
+const LEADING_BASMALA_RE = new RegExp(
+  `^[\\uFEFF\\u200B-\\u200F\\s]*` +
+    `ب${AR_DIACRITICS}س${AR_DIACRITICS}م${AR_DIACRITICS}\\s+` +
+    `[اٱ]${AR_DIACRITICS}ل${AR_DIACRITICS}ل${AR_DIACRITICS}ه${AR_DIACRITICS}\\s+` +
+    `[اٱ]${AR_DIACRITICS}ل${AR_DIACRITICS}ر${AR_DIACRITICS}ح${AR_DIACRITICS}م${AR_DIACRITICS}ن${AR_DIACRITICS}\\s+` +
+    `[اٱ]${AR_DIACRITICS}ل${AR_DIACRITICS}ر${AR_DIACRITICS}ح${AR_DIACRITICS}[يیى]${AR_DIACRITICS}م${AR_DIACRITICS}` +
+    `[\\uFEFF\\u200B-\\u200F\\s]*`,
+  'u'
+);
+
 export function stripLeadingBismillah(text: string, surahNumber: number, ayahNumber: number): string {
   if (!text || ayahNumber !== 1 || surahNumber === 1 || surahNumber === 9) return text;
-  const cleaned = text
-    .replace(/^\uFEFF?\s*بِسْمِ\s+اللَّهِ\s+الرَّحْمَٰنِ\s+الرَّحِيمِ\s*/u, '')
-    .replace(/^\uFEFF?\s*بِسْمِ\s+ٱللَّهِ\s+ٱلرَّحْمَٰنِ\s+ٱلرَّحِيمِ\s*/u, '')
-    .trim();
+  const cleaned = text.replace(LEADING_BASMALA_RE, '').trim();
   return cleaned || text;
 }
 
@@ -288,9 +296,14 @@ export async function fetchSurahWithTranslations(
     try {
       const stored = await getStoredSurah(surahNumber);
       if (stored && stored.length > 0) {
-        memCache.set(surahNumber, stored);
+        const normalized = stored.map((v) =>
+          v.numberInSurah === 1
+            ? { ...v, arabic: stripLeadingBismillah(v.arabic, surahNumber, v.numberInSurah) }
+            : v
+        );
+        memCache.set(surahNumber, normalized);
         cachedSurahSet.add(surahNumber);
-        return { verses: stored, source: 'cache', missingOffline: false };
+        return { verses: normalized, source: 'cache', missingOffline: false };
       }
     } catch {
       // ignore storage read error
@@ -314,7 +327,7 @@ export async function fetchSurahWithTranslations(
 
     const verses: QuranVerse[] = arAyahs.map((a, i) => ({
       numberInSurah: a.numberInSurah,
-      arabic: a.text,
+      arabic: stripLeadingBismillah(a.text, surahNumber, a.numberInSurah),
       english: enAyahs[i]?.text ?? '',
       hausa: haAyahs[i]?.text ?? '',
       juz: a.juz,

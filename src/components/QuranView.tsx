@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Bookmark,
   BookOpen,
   Check,
@@ -12,6 +14,7 @@ import {
   Mic,
   RefreshCw,
   Search,
+  Settings,
   Share2,
   Volume2,
   WifiOff,
@@ -37,6 +40,7 @@ import {
 } from '../data/quranMeta';
 import { downloadShareableCard } from '../lib/pdfExport';
 import { MushafBookView } from './MushafBookView';
+import { ImmersiveSettingsDrawer } from './ImmersiveSettingsDrawer';
 
 type TranslationMode = 'mushaf' | 'ar' | 'ar-en' | 'ar-ha' | 'all' | 'mushaf-pdf';
 
@@ -51,7 +55,12 @@ export function QuranView() {
     removeBookmark,
     showToast,
     setRoute,
+    goBack,
   } = useApp();
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mushafControlsSlot, setMushafControlsSlot] = useState<HTMLDivElement | null>(null);
+  const BackIcon = prefs.language === 'ar' ? ArrowRight : ArrowLeft;
 
   const [search, setSearch] = useState('');
   const [verseSearch, setVerseSearch] = useState('');
@@ -85,9 +94,33 @@ export function QuranView() {
   const activePdfPage = pdfPageOverride ?? getHausaMushafPdfPage(surah.number);
   const activePrintedPage = HAUSA_QURAN_PRINTED_PAGES[surah.number] ?? 1;
 
+  const scrollReaderToTop = useCallback(() => {
+    const reset = () => {
+      if (readerTopRef.current) readerTopRef.current.scrollTop = 0;
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    reset();
+    requestAnimationFrame(reset);
+  }, []);
+
+  const goToSurah = useCallback(
+    (targetNumber: number) => {
+      const clamped = Math.max(1, Math.min(SURAHS.length, targetNumber));
+      setActiveQuranSurah(clamped);
+      setVerseSearch('');
+      setShowTafsirFor(null);
+      scrollReaderToTop();
+    },
+    [scrollReaderToTop, setActiveQuranSurah]
+  );
+
   useEffect(() => {
     setPdfPageOverride(null);
   }, [activeQuranSurah]);
+
+  useEffect(() => {
+    scrollReaderToTop();
+  }, [activeQuranSurah, mode, activePdfPage, scrollReaderToTop]);
 
   useEffect(() => {
     let active = true;
@@ -267,223 +300,62 @@ export function QuranView() {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-10">
-      {/* Surah Index (shown second on mobile so verses open immediately at the top!) */}
-      <aside className="order-2 lg:order-1 lg:col-span-4 xl:col-span-3 uc-surface rounded-2xl p-4 h-fit lg:sticky lg:top-28">
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-base font-bold">114 Surahs</h2>
-          <span className="text-xs uc-text-muted">{cachedCount}/114 offline</span>
-        </div>
-        <button
-          onClick={handleDownloadAllOffline}
-          className="w-full mb-3 px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
-        >
-          {downloadingAll ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Stop ({downloadProgress?.done ?? cachedCount}/{downloadProgress?.total ?? 114})
-            </>
-          ) : cachedCount >= 114 ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-600" />
-              All 114 Surahs Saved Offline
-            </>
-          ) : (
-            <>
-              <Download className="w-3.5 h-3.5" />
-              Save All 114 Offline
-            </>
-          )}
-        </button>
-        {downloadingAll && downloadProgress && (
-          <div className="mb-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-[#0B5D3B] transition-all"
-                style={{ width: `${Math.round((downloadProgress.done / downloadProgress.total) * 100)}%` }}
-              />
-            </div>
-            <div className="text-[11px] uc-text-muted truncate">
-              Caching {downloadProgress.name}...
-            </div>
-          </div>
-        )}
-        <div className="relative mb-3">
-          <Search className="w-4 h-4 uc-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Surah, name, Juz..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-xl uc-surface-alt border uc-border focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
-          />
-        </div>
-        <div className="max-h-[340px] lg:max-h-[560px] overflow-y-auto divide-y uc-border pr-1">
-          {filteredSurahs.map((s) => {
-            const active = s.number === activeQuranSurah;
-            const cached = cachedSet.has(s.number);
-            return (
-              <button
-                key={s.number}
-                onClick={() => {
-                  setActiveQuranSurah(s.number);
-                  readerTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                className={`w-full flex items-center justify-between gap-3 py-2.5 px-2.5 text-left rounded-lg transition-colors cursor-pointer ${
-                  active ? 'bg-[#0B5D3B] text-white' : 'hover:opacity-85'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className={`font-mono-num text-xs w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-white/20 text-amber-200' : 'uc-surface-alt'}`}>
-                    {s.number}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold truncate">{s.name}</div>
-                    <div className={`text-[11px] truncate ${active ? 'text-emerald-100' : 'uc-text-muted'}`}>
-                      {prefs.language === 'ha' ? s.hausa : s.english} · {s.ayahs} vv{cached ? ' · Offline' : ''}
-                    </div>
-                  </div>
-                </div>
-                <span className="font-arabic text-base shrink-0">{s.arabic}</span>
-              </button>
-            );
-          })}
-        </div>
-      </aside>
-
-      {/* Main Mushaf & Translation Panel (always opens first at top on mobile!) */}
-      <div ref={readerTopRef} className="order-1 lg:order-2 lg:col-span-8 xl:col-span-9 space-y-4">
-        {/* Compact Quick Surah Switcher for mobile */}
-        <div className="lg:hidden flex items-center gap-2">
-          <select
-            value={activeQuranSurah}
-            onChange={(e) => setActiveQuranSurah(Number(e.target.value))}
-            aria-label="Choose Surah"
-            className="flex-1 px-3 py-2.5 text-sm font-semibold rounded-xl uc-surface border uc-border"
+    <div className="h-[100dvh] w-full flex flex-col uc-bg-canvas overflow-hidden">
+      {/* Minimal Full-Screen Reading Top Bar: Back (left) + Surah title + Settings (right) */}
+      <header className="shrink-0 h-13 px-3 sm:px-5 flex items-center justify-between gap-2 uc-surface border-b uc-border z-20">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Back"
+            className="w-9 h-9 rounded-xl uc-surface-alt border uc-border inline-flex items-center justify-center shrink-0 hover:opacity-85 cursor-pointer"
+            style={{ color: 'var(--uc-primary)' }}
           >
-            {SURAHS.map((s) => (
-              <option key={s.number} value={s.number}>
-                {s.number}. {s.name} ({s.arabic}) — {s.ayahs} vv
-              </option>
-            ))}
-          </select>
+            <BackIcon className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-extrabold flex items-center gap-2 truncate">
+              <span className="truncate">
+                {surah.number}. {surah.name}
+              </span>
+              <span className="font-arabic text-lg uc-gold-text shrink-0">{surah.arabic}</span>
+            </h1>
+            <p className="text-[10.5px] uc-text-muted truncate">
+              {surah.type} · Juz {surah.juz} · {surah.ayahs} vv
+            </p>
+          </div>
         </div>
 
-        {/* Surah Header */}
-        <section className="uc-hero-grad text-white rounded-2xl p-6 relative overflow-hidden">
-          <div className="absolute inset-0 islamic-tile-pattern pointer-events-none" />
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <div className="text-xs text-amber-200 font-medium mb-1">
-                Surah {surah.number} · {surah.type} · Juz {surah.juz} · {surah.ayahs} Verses
-              </div>
-              <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3">
-                <span>{surah.name}</span>
-                <span className="font-arabic text-3xl text-amber-200">{surah.arabic}</span>
-              </h1>
-              <p className="text-sm text-emerald-50/90 mt-1">
-                {surah.english} — {surah.hausa} · Source: {source === 'live' ? 'Live Al-Quran Cloud (saved offline)' : source === 'cache' ? 'Offline Cache' : 'Bundled Starter'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                onClick={toggleFavSurah}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
-                  isFavSurah ? 'bg-amber-400 text-emerald-950 border-amber-400' : 'bg-white/10 text-white border-white/25 hover:bg-white/20'
-                }`}
-              >
-                <Heart className={`w-3.5 h-3.5 ${isFavSurah ? 'fill-current' : ''}`} />
-                {isFavSurah ? 'Saved' : 'Favourite'}
-              </button>
-              <button
-                onClick={() => setRoute('recitation')}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/15 hover:bg-white/25 border border-white/25 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Mic className="w-3.5 h-3.5" /> Practice
-              </button>
-              <button
-                onClick={() => setRoute('hifz')}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/15 hover:bg-white/25 border border-white/25 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Track Hifz
-              </button>
-              <button
-                onClick={() => setShowSourcesModal(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/15 hover:bg-white/25 border border-white/25 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <BookOpen className="w-3.5 h-3.5" /> Tafsir Sources
-              </button>
-            </div>
-          </div>
-        </section>
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          aria-label="Reading settings"
+          className="px-3 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#084A2F] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer transition-colors"
+        >
+          <Settings className="w-4 h-4 text-[#FACC15]" />
+          <span className="hidden sm:inline">Settings</span>
+        </button>
+      </header>
 
-        {/* Controls Bar */}
-        <section className="uc-surface rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl uc-surface-alt">
-            {(
-              [
-                ['mushaf', 'Mushaf Pages'],
-                ['ar', 'Arabic'],
-                ['ar-en', 'Ar + En'],
-                ['ar-ha', 'Ar + Ha'],
-                ['all', 'All 3'],
-                ['mushaf-pdf', 'Hausa PDF'],
-              ] as [TranslationMode, string][]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setMode(id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  mode === id ? 'bg-[#0B5D3B] text-white' : 'uc-text-muted hover:opacity-80'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {mode !== 'mushaf' && mode !== 'mushaf-pdf' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 sm:flex-none sm:w-48">
-                <Search className="w-3.5 h-3.5 uc-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  value={verseSearch}
-                  onChange={(e) => setVerseSearch(e.target.value)}
-                  placeholder="Search verses..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg uc-surface-alt border uc-border focus:outline-none"
-                />
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="uc-text-muted">Arabic Size</span>
-                <button
-                  onClick={() => updatePrefs({ arabicFontSize: Math.max(20, prefs.arabicFontSize - 2) })}
-                  className="w-7 h-7 rounded-lg uc-surface-alt font-bold cursor-pointer"
-                  aria-label="Decrease Arabic font size"
-                >
-                  −
-                </button>
-                <span className="font-mono-num w-6 text-center">{prefs.arabicFontSize}</span>
-                <button
-                  onClick={() => updatePrefs({ arabicFontSize: Math.min(48, prefs.arabicFontSize + 2) })}
-                  className="w-7 h-7 rounded-lg uc-surface-alt font-bold cursor-pointer"
-                  aria-label="Increase Arabic font size"
-                >
-                  +
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Authentic Hard-Copy Printed Mushaf Book Mode (Default) */}
-        {mode === 'mushaf' ? (
-          <MushafBookView
-            activeSurahNumber={activeQuranSurah}
-            onSurahChange={setActiveQuranSurah}
-            fontSize={Math.max(18, Math.min(38, prefs.arabicFontSize))}
-            onFontSizeChange={(next) => updatePrefs({ arabicFontSize: next })}
-            onPlayPronunciation={playVersePronunciation}
-          />
-        ) : mode === 'mushaf-pdf' ? (
+      {/* Full-Screen Reading Canvas */}
+      <div
+        ref={readerTopRef}
+        className="flex-1 min-h-0 overflow-y-auto px-2 sm:px-4 md:px-6 py-3 sm:py-4"
+      >
+        <div className="max-w-6xl mx-auto space-y-4 pb-8">
+          {/* Authentic Hard-Copy Printed Mushaf Book Mode (Default) */}
+          {mode === 'mushaf' ? (
+            <MushafBookView
+              activeSurahNumber={activeQuranSurah}
+              onSurahChange={setActiveQuranSurah}
+              fontSize={Math.max(18, Math.min(38, prefs.arabicFontSize))}
+              onFontSizeChange={(next) => updatePrefs({ arabicFontSize: next })}
+              onPlayPronunciation={playVersePronunciation}
+              immersiveControls
+              toolbarPortalTarget={mushafControlsSlot}
+              onPageChange={scrollReaderToTop}
+            />
+          ) : mode === 'mushaf-pdf' ? (
           <section className="uc-surface rounded-2xl p-4 md:p-5 space-y-4">
             <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
               <div>
@@ -556,6 +428,30 @@ export function QuranView() {
             <p className="text-[11px] uc-text-muted leading-relaxed">
               {HAUSA_QURAN_MUSHAF_META.waqfNotice} ISBN: {HAUSA_QURAN_MUSHAF_META.isbn}. Reviewed by {HAUSA_QURAN_MUSHAF_META.reviewers}. If your mobile browser does not display embedded PDFs inline, use the "Open Full PDF" button above to read or download directly on your device.
             </p>
+
+            <div className="pt-3 border-t uc-border flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={surah.number <= 1}
+                onClick={() => goToSurah(surah.number - 1)}
+                className="px-3.5 py-2 rounded-xl uc-surface-alt border uc-border text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Previous Surah
+              </button>
+              <span className="text-[11px] uc-text-muted font-mono-num">
+                Surah {surah.number} / {SURAHS.length}
+              </span>
+              <button
+                type="button"
+                disabled={surah.number >= SURAHS.length}
+                onClick={() => goToSurah(surah.number + 1)}
+                className="px-3.5 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#084A2F] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                Next Surah
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </section>
         ) : (
         <>
@@ -720,9 +616,276 @@ export function QuranView() {
             })}
           </div>
         )}
+
+        {/* Previous / Next Surah Navigation (jumps cleanly to the beginning of the Surah) */}
+        <div className="uc-surface rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 border uc-border">
+          <button
+            type="button"
+            disabled={surah.number <= 1}
+            onClick={() => goToSurah(surah.number - 1)}
+            className="px-3.5 py-2.5 rounded-xl uc-surface-alt border uc-border text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 hover:opacity-90 cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">Previous</span>
+            <span className="hidden sm:inline">
+              {surah.number > 1 ? `Previous: ${SURAHS[surah.number - 2].name}` : 'Previous Surah'}
+            </span>
+          </button>
+
+          <span className="text-[11px] uc-text-muted font-mono-num shrink-0">
+            Surah {surah.number} of {SURAHS.length}
+          </span>
+
+          <button
+            type="button"
+            disabled={surah.number >= SURAHS.length}
+            onClick={() => goToSurah(surah.number + 1)}
+            className="px-3.5 py-2.5 rounded-xl bg-[#0B5D3B] hover:bg-[#084A2F] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <span className="sm:hidden">Next</span>
+            <span className="hidden sm:inline">
+              {surah.number < SURAHS.length ? `Next: ${SURAHS[surah.number].name}` : 'Next Surah'}
+            </span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
         </>
         )}
+        </div>
       </div>
+
+      {/* Top-Right Settings Drawer containing all Reading, Mushaf, Font, Action, and Surah Controls */}
+      <ImmersiveSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Qur'an Reading Settings"
+        subtitle={`Surah ${surah.number}: ${surah.name} · ${cachedCount}/114 offline`}
+        variant="light"
+      >
+        {/* Display Mode */}
+        <section className="space-y-2">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider uc-text-muted">
+            Display Mode
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                ['mushaf', 'Mushaf'],
+                ['ar', 'Arabic'],
+                ['ar-en', 'Ar + En'],
+                ['ar-ha', 'Ar + Ha'],
+                ['all', 'All 3'],
+                ['mushaf-pdf', 'Hausa PDF'],
+              ] as [TranslationMode, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setMode(id)}
+                className={`px-2.5 py-2 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
+                  mode === id
+                    ? 'bg-[#0B5D3B] text-white border-[#0B5D3B]'
+                    : 'uc-surface-alt uc-border hover:opacity-85'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="text-[11px] uc-text-muted">
+            Source: {source === 'live' ? 'Live Al-Quran Cloud (saved offline)' : source === 'cache' ? 'Offline Cache' : 'Bundled Starter'}
+          </div>
+        </section>
+
+        {/* Mushaf-specific controls portaled cleanly from MushafBookView */}
+        {mode === 'mushaf' && (
+          <section className="space-y-2">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider uc-text-muted">
+              Mushaf Page &amp; Paper Controls
+            </div>
+            <div ref={setMushafControlsSlot} />
+          </section>
+        )}
+
+        {/* Arabic Font Size & Verse Search (for verse list modes) */}
+        {mode !== 'mushaf' && mode !== 'mushaf-pdf' && (
+          <section className="space-y-3">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider uc-text-muted">
+              Text &amp; Search
+            </div>
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl uc-surface-alt border uc-border text-xs">
+              <span className="font-semibold">Arabic Font Size</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ arabicFontSize: Math.max(20, prefs.arabicFontSize - 2) })}
+                  className="w-8 h-8 rounded-lg uc-surface border uc-border font-bold cursor-pointer"
+                  aria-label="Decrease Arabic font size"
+                >
+                  −
+                </button>
+                <span className="font-mono-num w-7 text-center font-bold">{prefs.arabicFontSize}</span>
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ arabicFontSize: Math.min(48, prefs.arabicFontSize + 2) })}
+                  className="w-8 h-8 rounded-lg uc-surface border uc-border font-bold cursor-pointer"
+                  aria-label="Increase Arabic font size"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 uc-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={verseSearch}
+                onChange={(e) => setVerseSearch(e.target.value)}
+                placeholder="Search verses in this Surah..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-xl uc-surface-alt border uc-border focus:outline-none"
+              />
+            </div>
+          </section>
+        )}
+
+        {/* Surah Quick Actions */}
+        <section className="space-y-2">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider uc-text-muted">
+            Surah Actions
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={toggleFavSurah}
+              className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border cursor-pointer transition-colors ${
+                isFavSurah ? 'bg-amber-400 text-emerald-950 border-amber-400' : 'uc-surface-alt uc-border hover:opacity-85'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isFavSurah ? 'fill-current' : ''}`} />
+              {isFavSurah ? 'Saved' : 'Favourite'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setRoute('recitation');
+              }}
+              className="px-3 py-2 rounded-xl text-xs font-bold uc-surface-alt border uc-border inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+            >
+              <Mic className="w-3.5 h-3.5" /> Practice
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setRoute('hifz');
+              }}
+              className="px-3 py-2 rounded-xl text-xs font-bold uc-surface-alt border uc-border inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Track Hifz
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setShowSourcesModal(true);
+              }}
+              className="px-3 py-2 rounded-xl text-xs font-bold uc-surface-alt border uc-border inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+            >
+              <BookOpen className="w-3.5 h-3.5" /> Tafsir Sources
+            </button>
+          </div>
+        </section>
+
+        {/* 114 Surahs Selector & Offline Download */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider uc-text-muted">
+              114 Surahs
+            </div>
+            <span className="text-[11px] uc-text-muted font-mono-num">{cachedCount}/114 offline</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadAllOffline}
+            className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
+          >
+            {downloadingAll ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Stop ({downloadProgress?.done ?? cachedCount}/{downloadProgress?.total ?? 114})
+              </>
+            ) : cachedCount >= 114 ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                All 114 Surahs Saved Offline
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                Save All 114 Offline
+              </>
+            )}
+          </button>
+
+          {downloadingAll && downloadProgress && (
+            <div className="space-y-1">
+              <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-[#0B5D3B] transition-all"
+                  style={{ width: `${Math.round((downloadProgress.done / downloadProgress.total) * 100)}%` }}
+                />
+              </div>
+              <div className="text-[11px] uc-text-muted truncate">
+                Caching {downloadProgress.name}...
+              </div>
+            </div>
+          )}
+
+          <div className="relative">
+            <Search className="w-4 h-4 uc-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Surah, name, Juz..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl uc-surface-alt border uc-border focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+            />
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y uc-border rounded-xl border uc-border pr-1">
+            {filteredSurahs.map((s) => {
+              const active = s.number === activeQuranSurah;
+              const cached = cachedSet.has(s.number);
+              return (
+                <button
+                  key={s.number}
+                  type="button"
+                  onClick={() => {
+                    goToSurah(s.number);
+                    setSettingsOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 py-2.5 px-2.5 text-left transition-colors cursor-pointer ${
+                    active ? 'bg-[#0B5D3B] text-white' : 'hover:opacity-85'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`font-mono-num text-[11px] w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-white/20 text-amber-200' : 'uc-surface-alt'}`}>
+                      {s.number}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">{s.name}</div>
+                      <div className={`text-[10.5px] truncate ${active ? 'text-emerald-100' : 'uc-text-muted'}`}>
+                        {prefs.language === 'ha' ? s.hausa : s.english} · {s.ayahs} vv{cached ? ' · Offline' : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="font-arabic text-base shrink-0">{s.arabic}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </ImmersiveSettingsDrawer>
 
       {/* Tafsir Attribution Modal */}
       {showSourcesModal && (

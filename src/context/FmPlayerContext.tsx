@@ -179,15 +179,18 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
       }
     };
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'hidden') {
+        unsubscribe();
+      } else if (document.visibilityState === 'visible') {
         subscribe();
       }
     };
-    subscribe();
+    const initialTimer = window.setTimeout(subscribe, 1200);
     window.addEventListener('online', subscribe);
     window.addEventListener('offline', unsubscribe);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      window.clearTimeout(initialTimer);
       window.removeEventListener('online', subscribe);
       window.removeEventListener('offline', unsubscribe);
       document.removeEventListener('visibilitychange', handleVisibility);

@@ -58,6 +58,8 @@ import {
 import { FmStationProfileView } from './FmStationProfileView';
 import { FmBroadcasterStudioView } from './FmBroadcasterStudioView';
 import { FmAdminPanelView } from './FmAdminPanelView';
+import { useOnlineStatus } from '../../hooks/usePWAInstall';
+import { OfflineStreamNotice } from '../OfflineStreamNotice';
 
 type FmSubTab = 'live' | 'stations' | 'recordings' | 'studio' | 'admin';
 
@@ -69,6 +71,7 @@ export function LiveFmView({
   onClearExternalReport?: () => void;
 }) {
   const { user, isAdmin, setRoute, showToast } = useApp();
+  const isOnline = useOnlineStatus();
   const {
     liveBroadcasts,
     notifications,
@@ -683,7 +686,16 @@ export function LiveFmView({
           )}
 
           {/* TAB 1: LIVE AUDIO — Mirrors Screen 1 Cards */}
-          {subTab === 'live' && (
+          {subTab === 'live' && !isOnline && (
+            <OfflineStreamNotice
+              serviceLabel="Live FM Radio Broadcast"
+              onRetry={() => void loadDirectory()}
+              secondaryActionLabel="View Previous Broadcasts"
+              onSecondaryAction={() => setSubTab('recordings')}
+            />
+          )}
+
+          {subTab === 'live' && isOnline && (
             <div className="space-y-3">
               {filteredLive.length === 0 ? (
                 <div className="bg-white rounded-3xl border border-emerald-100 p-8 text-center space-y-3 shadow-xs">
@@ -808,7 +820,16 @@ export function LiveFmView({
           )}
 
           {/* TAB 2: STATIONS DIRECTORY */}
-          {subTab === 'stations' && (
+          {subTab === 'stations' && !isOnline && (
+            <OfflineStreamNotice
+              serviceLabel="Live FM Stations"
+              onRetry={() => void loadDirectory()}
+              secondaryActionLabel="View Previous Broadcasts"
+              onSecondaryAction={() => setSubTab('recordings')}
+            />
+          )}
+
+          {subTab === 'stations' && isOnline && (
             <div className="space-y-3">
               {filteredStations.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-dashed border-emerald-200 p-8 text-center text-xs text-slate-500">
@@ -918,7 +939,12 @@ export function LiveFmView({
           )}
 
           {/* TAB 4: BROADCASTER STUDIO OR APPLICATION STATUS */}
-          {subTab === 'studio' && (
+          {subTab === 'studio' && (!isOnline ? (
+            <OfflineStreamNotice
+              serviceLabel="Broadcaster Live Studio"
+              onRetry={() => void loadDirectory()}
+            />
+          ) : (
             myStation && (myApplication?.status === 'approved' || isAdmin) ? (
               <FmBroadcasterStudioView
                 station={myStation}
@@ -966,7 +992,7 @@ export function LiveFmView({
                 )}
               </div>
             )
-          )}
+          ))}
 
           {/* TAB 5: SUPER ADMIN */}
           {subTab === 'admin' && isAdmin && <FmAdminPanelView />}

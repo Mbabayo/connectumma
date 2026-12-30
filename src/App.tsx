@@ -38,6 +38,8 @@ import { FmPlayerBar } from './components/fm/FmPlayerBar';
 import { AudioFullScreenPlayer } from './components/audio/AudioFullScreenPlayer';
 import { AudioArtwork } from './components/audio/AudioPlayerArtwork';
 import { HomeView } from './components/HomeView';
+import { SmartInstallBar } from './components/SmartInstallBar';
+import { TopLeftMenu } from './components/TopLeftMenu';
 import { TRANSLATIONS } from './lib/i18n';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 
@@ -228,12 +230,15 @@ function BackgroundAudioMiniBar() {
 }
 
 function AppShell() {
-  const { route, setRoute, goBack, prefs, toast, user, sqlUser, setPreferredAuthMode } = useApp();
+  const { route, setRoute, goBack, prefs, toast, showToast, user, sqlUser, setPreferredAuthMode } = useApp();
+  const { hasActivated, miniBarVisible } = useAudioPlayer();
+  const { activeMedia: fmActiveMedia } = useFmPlayer();
   const [fmReportTarget, setFmReportTarget] = useState<{
     type: 'broadcast' | 'station' | 'recording';
     id: string;
     label: string;
   } | null>(null);
+  const [installModalTrigger, setInstallModalTrigger] = useState(0);
   const t = TRANSLATIONS[prefs.language];
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -276,6 +281,9 @@ function AppShell() {
   const isActive = (tab: (typeof navTabs)[number]) =>
     tab.match ? tab.match.includes(route) : route === tab.id;
 
+  const isImmersiveQuranRoute =
+    route === 'quran' || route === 'audio' || route === 'video-quran';
+
   const renderContent = () => {
     switch (route) {
       case 'quran': return <QuranView />;
@@ -311,76 +319,101 @@ function AppShell() {
   };
 
   return (
-    <div className="min-h-screen uc-bg-canvas flex flex-col">
+    <div className={isImmersiveQuranRoute ? 'h-[100dvh] w-full overflow-hidden flex flex-col' : 'min-h-screen uc-bg-canvas flex flex-col'}>
       {/* Unified Sticky Top Stack: Centralized Uppercase Header + Mini Audio Player + Prayer Alerts */}
-      <div className="sticky top-0 z-30 no-print">
-        <header className="uc-surface border-b uc-border backdrop-blur-md">
-          {/* Centered Brand Heading Row */}
-          <div className="max-w-7xl mx-auto px-4 md:px-6 h-14 md:h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <div className="flex items-center justify-start">
-              {!isInstalled && isInstallable && (
-                <button
-                  onClick={install}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg uc-surface-alt text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" /> {t.installApp}
-                </button>
-              )}
-            </div>
+      {!isImmersiveQuranRoute && (
+        <div className="sticky top-0 z-30 no-print">
+          <header className="uc-surface border-b uc-border backdrop-blur-md">
+            {/* Centered Brand Heading Row */}
+            <div className="max-w-7xl mx-auto px-4 md:px-6 h-14 md:h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div className="flex items-center justify-start gap-2">
+                <TopLeftMenu onOpenInstall={() => setInstallModalTrigger((n) => n + 1)} />
+                {!isInstalled && isInstallable && (
+                  <button
+                    onClick={install}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg uc-surface-alt text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> {t.installApp}
+                  </button>
+                )}
+              </div>
 
-            <button
-              onClick={() => setRoute('home')}
-              className="flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <BrandEmblem className="w-8 h-8 md:w-9 md:h-9 shrink-0" />
-              <span
-                className="text-base sm:text-lg md:text-2xl font-extrabold tracking-widest uppercase text-center"
-                style={{ color: 'var(--uc-primary)' }}
-              >
-                UMMAH CONNECT
-              </span>
-            </button>
-
-            <div className="flex items-center justify-end">
               <button
-                onClick={() => {
-                  if (!user && !sqlUser) setPreferredAuthMode('signup');
-                  setRoute('profile');
-                }}
-                className="px-3.5 sm:px-4 py-2 rounded-xl uc-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                onClick={() => setRoute('home')}
+                className="flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {user || sqlUser ? t.navProfile : prefs.language === 'ar' ? 'تسجيل' : prefs.language === 'ha' ? 'Yi Rajista' : 'Sign Up'}
-              </button>
-            </div>
-          </div>
-
-          {/* Centered Desktop Primary Navigation Row */}
-          <nav className="hidden md:flex items-center justify-center gap-6 h-10 border-t uc-border/60 text-sm font-medium">
-            {[navTabs[0], navTabs[1], navTabs[2], navTabs[7], navTabs[3], navTabs[4], navTabs[5]].map((tab) => {
-              const active = isActive(tab);
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setRoute(tab.id)}
-                  className={`whitespace-nowrap shrink-0 transition-colors h-full inline-flex items-center px-1 cursor-pointer ${
-                    active ? 'font-bold border-b-2' : 'uc-text-muted hover:opacity-80'
-                  }`}
-                  style={active ? { color: 'var(--uc-primary)', borderColor: 'var(--uc-accent)' } : undefined}
+                <BrandEmblem className="w-8 h-8 md:w-9 md:h-9 shrink-0" />
+                <span
+                  className="text-base sm:text-lg md:text-2xl font-extrabold tracking-widest uppercase text-center"
+                  style={{ color: 'var(--uc-primary)' }}
                 >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
-        </header>
+                  UMMAH CONNECT
+                </span>
+              </button>
 
-        {/* Live Prayer Notification, Optional Adhan & Daily Azkar Recitation Strip */}
-        <PrayerAlertOverlay />
-      </div>
+              <div className="flex items-center justify-end">
+                <button
+                  onClick={() => {
+                    if (!user && !sqlUser) setPreferredAuthMode('signup');
+                    setRoute('profile');
+                  }}
+                  className="px-3.5 sm:px-4 py-2 rounded-xl uc-btn-primary text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  {user || sqlUser ? t.navProfile : prefs.language === 'ar' ? 'تسجيل' : prefs.language === 'ha' ? 'Yi Rajista' : 'Sign Up'}
+                </button>
+              </div>
+            </div>
+
+            {/* Centered Desktop Primary Navigation Row */}
+            <nav className="hidden md:flex items-center justify-center gap-6 h-10 border-t uc-border/60 text-sm font-medium">
+              {[navTabs[0], navTabs[1], navTabs[2], navTabs[7], navTabs[3], navTabs[4], navTabs[5]].map((tab) => {
+                const active = isActive(tab);
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setRoute(tab.id)}
+                    className={`whitespace-nowrap shrink-0 transition-colors h-full inline-flex items-center px-1 cursor-pointer ${
+                      active ? 'font-bold border-b-2' : 'uc-text-muted hover:opacity-80'
+                    }`}
+                    style={active ? { color: 'var(--uc-primary)', borderColor: 'var(--uc-accent)' } : undefined}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </header>
+
+          {/* Subtle Non-Intrusive Top Offline Mode Banner */}
+          {!isOnline && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="w-full bg-amber-600/95 backdrop-blur-sm text-white border-b border-amber-500/40 px-3 sm:px-4 py-1.5"
+            >
+              <div className="max-w-7xl mx-auto flex items-center justify-center gap-2 text-[11px] sm:text-xs font-semibold">
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Offline Mode — Calculators, Library &amp; saved Qur&apos;an media remain available.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Live Prayer Notification, Optional Adhan & Daily Azkar Recitation Strip */}
+          <PrayerAlertOverlay />
+        </div>
+      )}
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-36 md:pb-24">
-        {route !== 'home' && (
+      <main
+        className={
+          isImmersiveQuranRoute
+            ? 'flex-1 w-full h-[100dvh] min-h-0 overflow-hidden'
+            : 'flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-36 md:pb-24'
+        }
+      >
+        {route !== 'home' && !isImmersiveQuranRoute && (
           <div className="mb-4 flex items-center justify-between gap-3 no-print">
             <button
               type="button"
@@ -404,7 +437,7 @@ function AppShell() {
         )}
         <Suspense
           fallback={
-            <div className="uc-surface rounded-2xl p-8 flex items-center justify-center gap-3 text-sm uc-text-muted">
+            <div className={isImmersiveQuranRoute ? 'h-full w-full flex items-center justify-center gap-3 text-sm uc-bg-canvas uc-text-muted' : 'uc-surface rounded-2xl p-8 flex items-center justify-center gap-3 text-sm uc-text-muted'}>
               <span className="w-4 h-4 rounded-full border-2 border-[#0B5D3B]/30 border-t-[#0B5D3B] animate-spin" />
               Loading…
             </div>
@@ -414,40 +447,44 @@ function AppShell() {
         </Suspense>
       </main>
 
-      {/* Offline Banner */}
-      {!isOnline && (
-        <div className="fixed bottom-20 md:bottom-16 left-4 z-40 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg">
-          <WifiOff className="w-3.5 h-3.5" />
-          Offline Mode — Playing saved Qur&apos;an Audio, Video &amp; Azkar
-        </div>
-      )}
-
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-16 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#063B25] text-white text-xs font-semibold shadow-lg">
+        <div className={`fixed right-4 z-[70] px-4 py-2.5 rounded-xl bg-[#063B25] text-white text-xs font-semibold shadow-lg ${isImmersiveQuranRoute ? 'bottom-5' : 'bottom-20 md:bottom-16'}`}>
           {toast}
         </div>
       )}
 
+      {/* Smart APK & PWA Bottom Install Bar */}
+      {!isImmersiveQuranRoute && (
+        <SmartInstallBar
+          hidden={Boolean((hasActivated && miniBarVisible) || fmActiveMedia || !isOnline)}
+          openTrigger={installModalTrigger}
+          onNotify={showToast}
+        />
+      )}
+
       {/* Persistent Gold-Bordered Dynamic Audio Mini-Player above Mobile Bottom Nav */}
-      <BackgroundAudioMiniBar />
+      {!isImmersiveQuranRoute && <BackgroundAudioMiniBar />}
 
       {/* Full-Screen Ummah Connect Audio Player Modal */}
       <AudioFullScreenPlayer />
 
       {/* Persistent UMMAH CONNECT LIVE FM Mini-Player & Full Player */}
-      <FmPlayerBar
-        onOpenReport={(target) => {
-          setFmReportTarget(target);
-          setRoute('live-fm');
-        }}
-      />
+      {!isImmersiveQuranRoute && (
+        <FmPlayerBar
+          onOpenReport={(target) => {
+            setFmReportTarget(target);
+            setRoute('live-fm');
+          }}
+        />
+      )}
 
       {/* Desktop Bottom Calculator Shortcuts Bar */}
-      <nav
-        aria-label="Calculator shortcuts"
-        className="hidden md:flex fixed bottom-0 left-0 right-0 z-30 h-12 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 items-center justify-center gap-3 px-6 no-print"
-      >
+      {!isImmersiveQuranRoute && (
+        <nav
+          aria-label="Calculator shortcuts"
+          className="hidden md:flex fixed bottom-0 left-0 right-0 z-30 h-12 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 items-center justify-center gap-3 px-6 no-print"
+        >
         <button
           type="button"
           onClick={() => setRoute('inheritance')}
@@ -472,33 +509,36 @@ function AppShell() {
           <Coins className="w-4 h-4 shrink-0" />
           <span>{zakatFullLabel}</span>
         </button>
-      </nav>
+        </nav>
+      )}
 
       {/* Mobile Bottom Navigation Bar — Deep Emerald with Gold Active Highlight */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 no-print">
-        <div className="grid grid-cols-8 h-15">
-          {mobileTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = isActive(tab);
-            const fullLabel = tab.title || tab.label;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setRoute(tab.id)}
-                aria-label={fullLabel}
-                title={fullLabel}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold cursor-pointer transition-colors ${
-                  active ? 'text-[#FACC15]' : 'text-emerald-100/85'
-                }`}
-              >
-                <Icon className="w-4.5 h-4.5 shrink-0" />
-                <span className="truncate max-w-full px-0.5">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {!isImmersiveQuranRoute && (
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#044726] text-emerald-100 border-t-2 border-[#FACC15]/50 no-print">
+          <div className="grid grid-cols-8 h-15">
+            {mobileTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = isActive(tab);
+              const fullLabel = tab.title || tab.label;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRoute(tab.id)}
+                  aria-label={fullLabel}
+                  title={fullLabel}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold cursor-pointer transition-colors ${
+                    active ? 'text-[#FACC15]' : 'text-emerald-100/85'
+                  }`}
+                >
+                  <Icon className="w-4.5 h-4.5 shrink-0" />
+                  <span className="truncate max-w-full px-0.5">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

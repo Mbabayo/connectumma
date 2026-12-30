@@ -111,7 +111,7 @@ export async function fetchMushafPage(
       const ayahs: MushafAyah[] = rawAyahs.map((a) => ({
         number: a.number,
         numberInSurah: a.numberInSurah,
-        text: a.text,
+        text: stripBismillah(a.text, a.surah.number, a.numberInSurah),
         surahNumber: a.surah.number,
         surahName: a.surah.englishName,
         surahArabic: a.surah.name,

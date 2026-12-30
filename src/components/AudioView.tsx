@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BookOpen,
   Check,
@@ -32,6 +35,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Settings,
   Share2,
   Shuffle,
   SkipBack,
@@ -46,6 +50,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ImmersiveSettingsDrawer } from './ImmersiveSettingsDrawer';
 import {
   useAudioPlayer,
   type QuranStudyMode,
@@ -99,7 +104,11 @@ const AYAH_REPEAT_OPTIONS = [
 ];
 
 export function AudioView() {
-  const { showToast, setRoute } = useApp();
+  const { showToast, setRoute, goBack, prefs } = useApp();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [topSettingsSlot, setTopSettingsSlot] = useState<HTMLDivElement | null>(null);
+  const [playerSettingsSlot, setPlayerSettingsSlot] = useState<HTMLDivElement | null>(null);
+  const BackIcon = prefs.language === 'ar' ? ArrowRight : ArrowLeft;
   const {
     reciterId,
     setReciterId,
@@ -499,147 +508,188 @@ export function AudioView() {
       ? Math.min(100, (storageEstimate.usedBytes / storageEstimate.quotaBytes) * 100)
       : 0;
 
+  const topSettingsContent = (
+    <div className="space-y-4">
+      {/* Quick Actions: Queue & True Fullscreen Expand */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsOpen(false);
+            setQueueOpen(true);
+          }}
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer transition-colors"
+          aria-label="Open audio queue"
+        >
+          <ListMusic className="w-4 h-4 text-[#22C55E]" />
+          <span className="tabular-nums">Queue ({queue.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsOpen(false);
+            setFullScreenOpen(true);
+          }}
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#0B5D3B] hover:bg-[#0E7449] border border-[#22C55E]/40 text-xs font-bold cursor-pointer transition-colors"
+          aria-label="Expand full-screen player"
+        >
+          <Maximize2 className="w-3.5 h-3.5 text-[#FACC15]" />
+          <span>Cinema Player</span>
+        </button>
+      </div>
+
+      {/* 3 Main Audio Section Tabs */}
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+          Audio Sections
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 bg-[#020B1A]/80 p-1 rounded-2xl border border-white/10">
+          {[
+            { id: 'now' as MainAudioTab, label: 'Player', icon: Headphones },
+            { id: 'discovery' as MainAudioTab, label: 'Discovery', icon: Compass },
+            { id: 'library' as MainAudioTab, label: 'Library', icon: Library },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = mainTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setMainTab(t.id);
+                  setSettingsOpen(false);
+                }}
+                className={`py-2 px-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#0B5D3B] text-white shadow-md border border-[#22C55E]/50'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#FACC15]' : ''}`} />
+                <span className="truncate">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* CONTINUE LISTENING BANNER */}
+      {resumeSession && (
+        <div className="rounded-2xl bg-gradient-to-r from-[#0B5D3B]/60 via-[#07263A]/90 to-[#0B5D3B]/40 border border-[#FACC15]/50 p-3 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AudioArtwork
+              src={resumeSession.track.coverUrl}
+              category={resumeSession.track.category}
+              alt={resumeSession.track.title}
+              className="w-10 h-10 shrink-0 border border-[#FACC15]/40"
+              rounded="rounded-xl"
+            />
+            <div className="min-w-0">
+              <div className="text-[9.5px] font-extrabold uppercase tracking-widest text-[#FACC15]">
+                Continue Listening
+              </div>
+              <div className="text-xs font-bold truncate">{resumeSession.track.title}</div>
+              <div className="text-[10.5px] text-slate-300 truncate tabular-nums">
+                {formatAudioTime(resumeSession.position)}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                resumeLastSession();
+                setSettingsOpen(false);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#051226] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Play className="w-3 h-3 fill-current" /> Resume
+            </button>
+            <button
+              type="button"
+              onClick={dismissResumeSession}
+              aria-label="Dismiss continue listening"
+              className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="uc-audio-navy-shell rounded-3xl overflow-hidden border border-[#FACC15]/25 shadow-2xl text-white">
-      {/* Subtle Islamic geometric overlay + Header */}
-      <div className="relative px-4 sm:px-6 pt-5 pb-4 border-b border-white/10">
+    <div className="uc-audio-navy-shell h-[100dvh] w-full flex flex-col overflow-hidden text-white">
+      {/* Minimal Full-Screen Top Bar: Back (left) + Title + Settings (right) */}
+      <header className="relative shrink-0 h-13 px-3 sm:px-5 flex items-center justify-between gap-2 border-b border-white/10 z-20">
         <div
           className="absolute inset-0 opacity-[0.06] pointer-events-none islamic-tile-pattern"
           aria-hidden="true"
         />
-        <div className="relative flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0B5D3B] to-[#05291E] border border-[#FACC15]/60 flex items-center justify-center shrink-0 shadow-md">
-                <Headphones className="w-5 h-5 text-[#FACC15]" />
+        <div className="relative flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (mainTab !== 'now') setMainTab('now');
+              else goBack();
+            }}
+            aria-label={mainTab !== 'now' ? 'Back to audio player' : 'Back'}
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 inline-flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <BackIcon className="w-4 h-4 text-[#FACC15]" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-extrabold tracking-wide flex items-center gap-1.5 truncate">
+              <span>{mainTab === 'discovery' ? 'DISCOVERY' : mainTab === 'library' ? 'LIBRARY' : 'UMMAH'}</span>
+              {mainTab === 'now' && <span className="text-[#FACC15]">AUDIO</span>}
+            </h1>
+            {networkStatus !== 'online' ? (
+              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                <WifiOff className="w-3 h-3" />
+                {networkStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline Mode'}
               </div>
-              <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-extrabold tracking-wide flex items-center gap-2">
-                  <span>UMMAH</span>
-                  <span className="text-[#FACC15]">AUDIO</span>
-                </h1>
-                <p className="text-[11px] sm:text-xs text-emerald-200/80 truncate">
-                  Qur&apos;an, Lectures, Adhkar, Ruqyah &amp; Offline Listening
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {networkStatus !== 'online' && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[11px] font-bold">
-                  <WifiOff className="w-3.5 h-3.5" />
-                  {networkStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline Mode'}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setQueueOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold cursor-pointer transition-colors"
-                aria-label="Open audio queue"
-              >
-                <ListMusic className="w-4 h-4 text-[#22C55E]" />
-                <span className="tabular-nums">Queue ({queue.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFullScreenOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#0E7449] border border-[#22C55E]/40 text-xs font-semibold cursor-pointer transition-colors"
-                aria-label="Expand full-screen player"
-              >
-                <Maximize2 className="w-3.5 h-3.5 text-[#FACC15]" />
-                <span className="hidden sm:inline">Full Screen</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 3 Main Audio Section Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 bg-[#020B1A]/80 p-1 rounded-2xl border border-white/10">
-            {[
-              { id: 'now' as MainAudioTab, label: 'Now Playing', icon: Headphones },
-              { id: 'discovery' as MainAudioTab, label: 'Discovery', icon: Compass },
-              { id: 'library' as MainAudioTab, label: 'Library', icon: Library },
-            ].map((t) => {
-              const Icon = t.icon;
-              const active = mainTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setMainTab(t.id)}
-                  className={`py-2.5 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#0B5D3B] text-white shadow-md border border-[#22C55E]/50'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${active ? 'text-[#FACC15]' : ''}`} />
-                  <span className="truncate">{t.label}</span>
-                </button>
-              );
-            })}
+            ) : (
+              <p className="text-[10.5px] text-emerald-200/80 truncate">
+                {mainTab === 'now' ? currentTrack.speaker : 'Tap back arrow to return to player'}
+              </p>
+            )}
           </div>
         </div>
-      </div>
 
-      <div className="p-4 sm:p-6 space-y-5">
-        {/* CONTINUE LISTENING BANNER */}
-        {resumeSession && (
-          <div className="rounded-2xl bg-gradient-to-r from-[#0B5D3B]/60 via-[#07263A]/90 to-[#0B5D3B]/40 border border-[#FACC15]/50 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <AudioArtwork
-                src={resumeSession.track.coverUrl}
-                category={resumeSession.track.category}
-                alt={resumeSession.track.title}
-                className="w-12 h-12 shrink-0 border border-[#FACC15]/40"
-                rounded="rounded-xl"
-              />
-              <div className="min-w-0">
-                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#FACC15]">
-                  Continue Listening
-                </div>
-                <div className="text-sm font-bold truncate">{resumeSession.track.title}</div>
-                <div className="text-xs text-slate-300 truncate tabular-nums">
-                  {resumeSession.track.speaker} · Stopped at{' '}
-                  {formatAudioTime(resumeSession.position)}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={resumeLastSession}
-                className="px-4 py-2 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#051226] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" /> Resume
-              </button>
-              <button
-                type="button"
-                onClick={dismissResumeSession}
-                aria-label="Dismiss continue listening"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          aria-label="Audio settings"
+          className="relative px-3 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#0E7449] border border-[#FACC15]/45 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+        >
+          <Settings className="w-4 h-4 text-[#FACC15]" />
+          <span className="hidden sm:inline">Settings</span>
+        </button>
+      </header>
 
-        {/* ================== NOW PLAYING VIEW ================== */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col">
+        {/* ================== NOW PLAYING VIEW (Clean Full-Screen Player) ================== */}
         {mainTab === 'now' && (
-          <div className="space-y-5">
-            {/* PRESERVED TOP SEARCHABLE DROPDOWN DRAWERS FOR RECITERS & SURAHS */}
-            <div
-              ref={drawerContainerRef}
-              className="grid grid-cols-1 md:grid-cols-2 gap-3 relative z-20"
-            >
-              {/* Reciters Drawer */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReciterDrawerOpen((v) => !v);
-                    setSurahDrawerOpen(false);
-                  }}
+          <div className="w-full max-w-4xl mx-auto my-auto space-y-5">
+            {/* PRESERVED SEARCHABLE RECITERS & SURAHS DRAWERS — portaled into top-right Settings Drawer */}
+            {topSettingsSlot &&
+              createPortal(
+                <div
+                  ref={drawerContainerRef}
+                  className="grid grid-cols-1 gap-2.5 relative z-20"
+                >
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+                    Reciter &amp; Surah
+                  </div>
+                  {/* Reciters Drawer */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReciterDrawerOpen((v) => !v);
+                        setSurahDrawerOpen(false);
+                      }}
                   aria-expanded={reciterDrawerOpen}
                   className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer text-left ${
                     reciterDrawerOpen
@@ -836,11 +886,13 @@ export function AudioView() {
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
+                  </div>
+                </div>,
+                topSettingsSlot
+              )}
 
-            {/* HERO NOW PLAYING CARD (Screenshot-Inspired Split Layout) */}
-            <div className="uc-audio-card rounded-3xl p-4 sm:p-6 space-y-5 relative overflow-hidden">
+            {/* HERO NOW PLAYING CARD (Clean Full-Screen Centerpiece) */}
+            <div className="uc-audio-card rounded-3xl p-5 sm:p-8 space-y-6 relative overflow-hidden">
               <div
                 className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-[#22C55E]/10 blur-3xl pointer-events-none"
                 aria-hidden="true"
@@ -1053,11 +1105,16 @@ export function AudioView() {
                   <SkipForward className="w-5 h-5" />
                 </button>
               </div>
+            </div>
 
-              {/* Explicit Repeat Mode (Off / All / One) + On-Screen Volume Control */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2">
-                {/* Repeat Segmented Control */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#041428]/90 border border-white/10">
+            {/* ALL AUDIO SETTINGS, REPEAT, VOLUME, SPEED, SLEEP, QUALITY, DETAILS & STUDY — portaled into top-right Settings Drawer */}
+            {playerSettingsSlot &&
+              createPortal(
+                <div className="space-y-4">
+                  {/* Explicit Repeat Mode (Off / All / One) + On-Screen Volume Control */}
+                  <div className="grid grid-cols-1 gap-3">
+                    {/* Repeat Segmented Control */}
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#020B1A]/90 border border-white/10">
                   <span className="text-[11px] font-bold text-slate-300 shrink-0 pl-1">
                     Repeat
                   </span>
@@ -1358,7 +1415,6 @@ export function AudioView() {
                   ))}
                 </div>
               </div>
-            </div>
 
             {/* 4-TAB DETAIL PANEL (Screenshot Mirror: About | Playlist | Download | Share) */}
             <div className="uc-audio-card rounded-3xl overflow-hidden">
@@ -1808,6 +1864,9 @@ export function AudioView() {
                 )}
               </div>
             )}
+                </div>,
+                playerSettingsSlot
+              )}
           </div>
         )}
 
@@ -2436,6 +2495,19 @@ export function AudioView() {
           </div>
         </div>
       )}
+
+      {/* Top-Right Settings Drawer holding all Audio controls & sub-views */}
+      <ImmersiveSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Audio Recitation Settings"
+        subtitle={`${reciter.name} · ${surah.name}`}
+        variant="dark"
+      >
+        {topSettingsContent}
+        <div ref={setTopSettingsSlot} className="space-y-4" />
+        <div ref={setPlayerSettingsSlot} className="space-y-4" />
+      </ImmersiveSettingsDrawer>
 
       {/* Queue & Switch Reciter Sheet */}
       <AudioQueueSheet open={queueOpen} onClose={() => setQueueOpen(false)} />

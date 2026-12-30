@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
   CameraOff,
   CheckCircle2,
@@ -18,6 +20,7 @@ import {
   Plus,
   Repeat,
   Repeat1,
+  Settings,
   SkipBack,
   SkipForward,
   Subtitles,
@@ -54,6 +57,7 @@ import {
 } from '../lib/gaplessQuranAudio';
 import { downloadShareableCard } from '../lib/pdfExport';
 import { MosqueSilhouette } from './IslamicPatterns';
+import { ImmersiveSettingsDrawer } from './ImmersiveSettingsDrawer';
 
 interface VideoReciter {
   id: string;
@@ -235,7 +239,9 @@ const STAR_SEEDS = Array.from({ length: 18 }, (_, i) => ({
 }));
 
 export function QuranVideoRecitationView() {
-  const { activeQuranSurah, setActiveQuranSurah, prefs, showToast } = useApp();
+  const { activeQuranSurah, setActiveQuranSurah, prefs, showToast, goBack } = useApp();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const BackIcon = prefs.language === 'ar' ? ArrowRight : ArrowLeft;
 
   const [surahNumber, setSurahNumber] = useState<number>(activeQuranSurah || 1);
   const [reciterId, setReciterId] = useState<string>(() => {
@@ -1080,7 +1086,7 @@ export function QuranVideoRecitationView() {
   const pct = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
 
   return (
-    <div className="space-y-4 pb-10">
+    <div className="h-[100dvh] w-full overflow-hidden">
       {/* Dual-buffer A/B Audio Decks for TRUE zero-gap continuous playback */}
       <audio
         ref={deckARef}
@@ -1122,18 +1128,13 @@ export function QuranVideoRecitationView() {
         }}
       />
 
-      {/* ============== SINGLE UNDIVIDED CONTINUOUS TOP VIDEO SCREEN ============== */}
+      {/* ============== FULL-SCREEN CONTINUOUS VIDEO STAGE ============== */}
       <div
         ref={stageRef}
-        className={`relative overflow-hidden shadow-2xl flex flex-col justify-between transition-all duration-700 ${
-          isFullscreen
-            ? 'w-screen h-screen rounded-none'
-            : 'rounded-3xl h-[calc(100vh-12rem)] min-h-[520px] max-h-[680px]'
-        }`}
+        className="relative overflow-hidden flex flex-col justify-between transition-all duration-700 w-full h-[100dvh]"
         style={{
           ...theme.bgStyle,
           color: theme.textColor,
-          border: `1.5px solid ${theme.borderColor}`,
         }}
       >
         <div className="absolute inset-0 islamic-tile-pattern opacity-40 pointer-events-none" />
@@ -1180,117 +1181,66 @@ export function QuranVideoRecitationView() {
           </div>
         )}
 
-        {/* Integrated Header Strip */}
-        <header className="relative z-10 px-4 sm:px-7 pt-4 sm:pt-5 pb-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <select
-              value={surahNumber}
-              onChange={(e) => handleSurahChange(Number(e.target.value))}
-              aria-label="Select Surah"
-              className="px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer outline-none max-w-[180px] truncate"
+        {/* Minimal Integrated Full-Screen Header: Back (top-left) + Settings (top-right) */}
+        <header className="relative z-10 px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={goBack}
+              aria-label="Back"
+              className="w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 cursor-pointer"
               style={{
                 backgroundColor: theme.badgeBg,
                 color: theme.textColor,
                 border: `1px solid ${theme.borderColor}`,
               }}
             >
-              {SURAHS.map((s) => (
-                <option key={s.number} value={s.number} style={{ color: '#111' }}>
-                  {s.number}. {s.name} ({s.arabic})
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={reciterId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                const nextReciter = VERSE_RECITERS.find((r) => r.id === nextId) ?? VERSE_RECITERS[0];
-                const keepPlaying = playingRef.current;
-                deckSrcRef.current = ['', ''];
-                setReciterId(nextId);
-                gaplessEngineRef.current?.setFolder(nextReciter.folder);
-                if (keepPlaying && currentVerse) {
-                  void gaplessEngineRef.current?.playVerse(
-                    {
-                      surah: surahNumber,
-                      ayahIndex: activeIdx,
-                      ayahNumber: currentVerse.numberInSurah,
-                    },
-                    0
-                  );
-                }
-              }}
-              aria-label="Select Reciter"
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer outline-none max-w-[195px] truncate"
-              style={{
-                backgroundColor: theme.badgeBg,
-                color: theme.textColor,
-                border: `1px solid ${theme.borderColor}`,
-              }}
-            >
-              {VERSE_RECITERS.map((r) => (
-                <option key={r.id} value={r.id} style={{ color: '#111' }}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-
-            <span
-              className="px-2.5 py-1 rounded-full text-[11px] font-mono-num font-bold"
-              style={{ backgroundColor: theme.badgeBg, color: theme.accentColor }}
-            >
-              {currentVerse?.numberInSurah ?? 1} / {surah.ayahs}
-            </span>
-            {currentSurahOfflineComplete && (
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold"
-                style={{ backgroundColor: theme.badgeBg, color: theme.accentColor }}
-                title="All verses & text saved for offline playback"
-              >
-                <CheckCircle2 className="w-3 h-3" /> Offline
-              </span>
-            )}
+              <BackIcon className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 truncate">
+                <span className="text-sm sm:text-base font-extrabold truncate">
+                  {surah.number}. {surah.name}
+                </span>
+                <span
+                  className="hidden sm:inline text-lg shrink-0"
+                  style={{ fontFamily: fontStyle.family, color: theme.accentColor }}
+                >
+                  {surah.arabic}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px]" style={{ color: theme.subTextColor }}>
+                <span className="font-mono-num font-bold" style={{ color: theme.accentColor }}>
+                  {currentVerse?.numberInSurah ?? 1} / {surah.ayahs}
+                </span>
+                <span className="truncate hidden sm:inline">· {reciter.name}</span>
+                {currentSurahOfflineComplete && (
+                  <span
+                    className="inline-flex items-center gap-1 font-bold"
+                    style={{ color: theme.accentColor }}
+                    title="Saved offline"
+                  >
+                    <CheckCircle2 className="w-3 h-3" /> Offline
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              className="hidden sm:inline text-xl mr-2"
-              style={{ fontFamily: fontStyle.family, color: theme.accentColor }}
-            >
-              {surah.arabic}
-            </span>
-            <button
-              type="button"
-              onClick={toggleCamPip}
-              title={camPipOn ? 'Hide camera overlay' : 'Show camera overlay'}
-              className="p-2 rounded-xl cursor-pointer"
-              style={{
-                backgroundColor: camPipOn ? '#DC2626' : theme.badgeBg,
-                color: camPipOn ? '#FFFFFF' : theme.accentColor,
-              }}
-            >
-              {camPipOn ? <CameraOff className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadCard}
-              title="Download verse card"
-              className="p-2 rounded-xl cursor-pointer"
-              style={{ backgroundColor: theme.badgeBg, color: theme.accentColor }}
-            >
-              <Download className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label="Toggle fullscreen video"
-              className="p-2 rounded-xl cursor-pointer"
-              style={{ backgroundColor: theme.badgeBg, color: theme.accentColor }}
-            >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Video recitation settings"
+            className="px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+            style={{
+              backgroundColor: theme.badgeBg,
+              color: theme.accentColor,
+              border: `1px solid ${theme.borderColor}`,
+            }}
+          >
+            <Settings className="w-4 h-4" />
+            <span className="hidden sm:inline">Settings</span>
+          </button>
         </header>
 
         {/* SLIDING SINGLE-VERSE STAGE — displays ONLY the currently recited verse */}
@@ -1459,19 +1409,18 @@ export function QuranVideoRecitationView() {
           ) : null}
         </div>
 
-        {/* Integrated Player Footer Bar */}
-        <footer className="relative z-10 px-4 sm:px-7 pb-4 sm:pb-5 pt-2 space-y-2.5">
+        {/* Minimal Full-Screen Transport Footer: Progress + Prev / Play / Next */}
+        <footer className="relative z-10 px-4 sm:px-7 pb-5 pt-2 space-y-3">
           {camPipError && (
             <div className="text-[11px] px-3 py-1 rounded-lg bg-red-900/75 text-red-100 text-center">
               {camPipError}
             </div>
           )}
 
-          {/* Progress Bar */}
           <div
-            className="w-full h-1.5 rounded-full overflow-hidden cursor-pointer"
+            className="max-w-2xl mx-auto w-full h-1.5 rounded-full overflow-hidden cursor-pointer"
             style={{
-              backgroundColor: theme.isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.16)',
+              backgroundColor: theme.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.18)',
             }}
             onClick={(e) => {
               if (!duration) return;
@@ -1486,175 +1435,207 @@ export function QuranVideoRecitationView() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => jumpToVerse(activeIdx - 1)}
-                disabled={activeIdx <= 0}
-                aria-label="Previous verse"
-                className="p-2 rounded-xl disabled:opacity-35 cursor-pointer"
-                style={{ backgroundColor: theme.badgeBg }}
-              >
-                <SkipBack className="w-4 h-4" />
-              </button>
+          <div className="flex items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => jumpToVerse(activeIdx - 1)}
+              disabled={activeIdx <= 0}
+              aria-label="Previous verse"
+              className="p-3 rounded-full disabled:opacity-35 cursor-pointer"
+              style={{ backgroundColor: theme.badgeBg }}
+            >
+              <SkipBack className="w-5 h-5" />
+            </button>
 
-              <button
-                type="button"
-                onClick={togglePlay}
-                aria-label={playing ? 'Pause recitation' : 'Play continuous recitation'}
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-                style={{
-                  backgroundColor: theme.accentColor,
-                  color: theme.isLight ? '#FFFFFF' : '#0A2418',
-                }}
-              >
-                {buffering ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : playing ? (
-                  <Pause className="w-5 h-5" />
-                ) : (
-                  <Play className="w-5 h-5 ml-0.5" />
-                )}
-              </button>
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={playing ? 'Pause recitation' : 'Play continuous recitation'}
+              className="w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: theme.accentColor,
+                color: theme.isLight ? '#FFFFFF' : '#0A2418',
+              }}
+            >
+              {buffering ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : playing ? (
+                <Pause className="w-6 h-6" />
+              ) : (
+                <Play className="w-6 h-6 ml-0.5" />
+              )}
+            </button>
 
-              <button
-                type="button"
-                onClick={() => jumpToVerse(activeIdx + 1)}
-                disabled={activeIdx >= verses.length - 1}
-                aria-label="Next verse"
-                className="p-2 rounded-xl disabled:opacity-35 cursor-pointer"
-                style={{ backgroundColor: theme.badgeBg }}
-              >
-                <SkipForward className="w-4 h-4" />
-              </button>
+            <button
+              type="button"
+              onClick={() => jumpToVerse(activeIdx + 1)}
+              disabled={activeIdx >= verses.length - 1}
+              aria-label="Next verse"
+              className="p-3 rounded-full disabled:opacity-35 cursor-pointer"
+              style={{ backgroundColor: theme.badgeBg }}
+            >
+              <SkipForward className="w-5 h-5" />
+            </button>
+          </div>
+        </footer>
+      </div>
 
-              <div
-                className="inline-flex items-center rounded-xl p-0.5 gap-0.5"
-                style={{ backgroundColor: theme.badgeBg }}
-                role="group"
-                aria-label="Repeat mode"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRepeatMode('off');
-                    showToast('Repeat Off (stops at end of Surah)');
-                  }}
-                  aria-pressed={repeatMode === 'off'}
-                  className="px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: repeatMode === 'off' ? theme.accentColor : 'transparent',
-                    color: repeatMode === 'off' ? (theme.isLight ? '#FFFFFF' : '#0A2418') : theme.textColor,
-                  }}
-                >
-                  Off
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRepeatMode('all');
-                    showToast('Repeat All enabled (loops all verses & Surahs)');
-                  }}
-                  aria-pressed={repeatMode === 'all'}
-                  className="px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: repeatMode === 'all' ? theme.accentColor : 'transparent',
-                    color: repeatMode === 'all' ? (theme.isLight ? '#FFFFFF' : '#0A2418') : theme.textColor,
-                  }}
-                >
-                  <Repeat className="w-3.5 h-3.5" /> Repeat All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRepeatMode('one');
-                    showToast('Repeat One enabled (loops current verse)');
-                  }}
-                  aria-pressed={repeatMode === 'one'}
-                  className="px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: repeatMode === 'one' ? theme.accentColor : 'transparent',
-                    color: repeatMode === 'one' ? (theme.isLight ? '#FFFFFF' : '#0A2418') : theme.textColor,
-                  }}
-                >
-                  <Repeat1 className="w-3.5 h-3.5" /> Repeat One
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <select
-                value={transMode}
-                onChange={(e) => setTransMode(e.target.value as TranslationDisplay)}
-                aria-label="Translation language"
-                className="px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer outline-none"
-                style={{ backgroundColor: theme.badgeBg, color: theme.textColor }}
-              >
-                <option value="both" style={{ color: '#111' }}>AR + EN + HA</option>
-                <option value="en" style={{ color: '#111' }}>AR + EN</option>
-                <option value="ha" style={{ color: '#111' }}>AR + HA</option>
-                <option value="ar" style={{ color: '#111' }}>Arabic Only</option>
-              </select>
-
-              <select
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-                aria-label="Playback speed"
-                className="px-2 py-1.5 rounded-lg font-mono-num font-semibold cursor-pointer outline-none"
-                style={{ backgroundColor: theme.badgeBg, color: theme.textColor }}
-              >
-                {[0.75, 1, 1.25, 1.5].map((s) => (
-                  <option key={s} value={s} style={{ color: '#111' }}>
-                    {s}x
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={() => setFontScale((f) => (f >= 1.25 ? 0.85 : Number((f + 0.15).toFixed(2))))}
-                className="px-2 py-1.5 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
-                style={{ backgroundColor: theme.badgeBg }}
-                title="Adjust Arabic text size"
-              >
-                <Subtitles className="w-3.5 h-3.5" /> A±
-              </button>
-
-              <button
-                type="button"
-                disabled={surahNumber <= 1}
-                onClick={() => handleSurahChange(Math.max(1, surahNumber - 1))}
-                className="p-1.5 rounded-lg disabled:opacity-35 cursor-pointer"
-                style={{ backgroundColor: theme.badgeBg }}
-                title="Previous Surah"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                disabled={surahNumber >= 114}
-                onClick={() => handleSurahChange(Math.min(114, surahNumber + 1))}
-                className="p-1.5 rounded-lg disabled:opacity-35 cursor-pointer"
-                style={{ backgroundColor: theme.badgeBg }}
-                title="Next Surah"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Top-Right Settings Drawer containing all Video Recitation Controls */}
+      <ImmersiveSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Video Recitation Settings"
+        subtitle={`Surah ${surah.number}: ${surah.name} · ${reciter.name}`}
+        variant="dark"
+      >
+        {/* Surah & Reciter Selectors */}
+        <section className="space-y-3">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+            Surah &amp; Reciter
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={surahNumber <= 1}
+              onClick={() => handleSurahChange(Math.max(1, surahNumber - 1))}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 cursor-pointer shrink-0"
+              title="Previous Surah"
+              aria-label="Previous Surah"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <select
+              value={surahNumber}
+              onChange={(e) => handleSurahChange(Number(e.target.value))}
+              aria-label="Select Surah"
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#020B1A] border border-white/15 text-xs font-bold text-white cursor-pointer outline-none"
+            >
+              {SURAHS.map((s) => (
+                <option key={s.number} value={s.number}>
+                  {s.number}. {s.name} ({s.arabic})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={surahNumber >= 114}
+              onClick={() => handleSurahChange(Math.min(114, surahNumber + 1))}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 cursor-pointer shrink-0"
+              title="Next Surah"
+              aria-label="Next Surah"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Dedicated On-Screen Volume Control Bar */}
-          <div
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl"
-            style={{ backgroundColor: theme.badgeBg }}
+          <select
+            value={reciterId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              const nextReciter = VERSE_RECITERS.find((r) => r.id === nextId) ?? VERSE_RECITERS[0];
+              const keepPlaying = playingRef.current;
+              deckSrcRef.current = ['', ''];
+              setReciterId(nextId);
+              gaplessEngineRef.current?.setFolder(nextReciter.folder);
+              if (keepPlaying && currentVerse) {
+                void gaplessEngineRef.current?.playVerse(
+                  {
+                    surah: surahNumber,
+                    ayahIndex: activeIdx,
+                    ayahNumber: currentVerse.numberInSurah,
+                  },
+                  0
+                );
+              }
+            }}
+            aria-label="Select Reciter"
+            className="w-full px-3 py-2 rounded-xl bg-[#020B1A] border border-white/15 text-xs font-semibold text-white cursor-pointer outline-none"
           >
+            {VERSE_RECITERS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </section>
+
+        {/* Playback Controls: Repeat, Speed, Volume */}
+        <section className="space-y-3">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+            Playback &amp; Volume
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Repeat mode">
+            <button
+              type="button"
+              onClick={() => {
+                setRepeatMode('off');
+                showToast('Repeat Off (stops at end of Surah)');
+              }}
+              aria-pressed={repeatMode === 'off'}
+              className={`px-2 py-2 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                repeatMode === 'off'
+                  ? 'bg-[#FACC15] text-[#051226] border-[#FACC15]'
+                  : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+              }`}
+            >
+              Off
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRepeatMode('all');
+                showToast('Repeat All enabled (loops all verses & Surahs)');
+              }}
+              aria-pressed={repeatMode === 'all'}
+              className={`px-2 py-2 rounded-xl text-[11px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${
+                repeatMode === 'all'
+                  ? 'bg-[#FACC15] text-[#051226] border-[#FACC15]'
+                  : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+              }`}
+            >
+              <Repeat className="w-3.5 h-3.5" /> All
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRepeatMode('one');
+                showToast('Repeat One enabled (loops current verse)');
+              }}
+              aria-pressed={repeatMode === 'one'}
+              className={`px-2 py-2 rounded-xl text-[11px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${
+                repeatMode === 'one'
+                  ? 'bg-[#FACC15] text-[#051226] border-[#FACC15]'
+                  : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+              }`}
+            >
+              <Repeat1 className="w-3.5 h-3.5" /> One
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {[0.75, 1, 1.25, 1.5].map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSpeed(s)}
+                className={`py-1.5 rounded-xl text-xs font-mono-num font-bold border cursor-pointer ${
+                  speed === s
+                    ? 'bg-[#0B5D3B] text-[#FACC15] border-[#22C55E]'
+                    : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                {s}x
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#020B1A] border border-white/15">
             <button
               type="button"
               onClick={() => setMuted((m) => !m)}
-              aria-label={muted || volume === 0 ? 'Unmute Qur\'an video' : 'Mute Qur\'an video'}
-              className="p-1 rounded-lg cursor-pointer shrink-0"
-              title={muted || volume === 0 ? 'Unmute' : 'Mute'}
+              aria-label={muted || volume === 0 ? "Unmute Qur'an video" : "Mute Qur'an video"}
+              className="p-1 rounded-lg cursor-pointer shrink-0 text-[#FACC15]"
             >
               {muted || volume === 0 ? (
                 <VolumeX className="w-4 h-4" />
@@ -1664,14 +1645,11 @@ export function QuranVideoRecitationView() {
                 <Volume2 className="w-4 h-4" />
               )}
             </button>
-            <span className="text-[11px] font-semibold shrink-0 hidden sm:inline opacity-90">
-              Volume
-            </span>
             <button
               type="button"
               onClick={() => handleVolumeChange(Math.max(0, Number(((muted ? 0 : volume) - 0.1).toFixed(2))))}
               aria-label="Decrease video volume"
-              className="p-1 rounded-lg cursor-pointer shrink-0 opacity-85 hover:opacity-100"
+              className="p-1 rounded-lg cursor-pointer shrink-0"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -1683,14 +1661,13 @@ export function QuranVideoRecitationView() {
               value={muted ? 0 : volume}
               onChange={(e) => handleVolumeChange(Number(e.target.value))}
               aria-label="Qur'an video volume"
-              className="flex-1 min-w-[80px] cursor-pointer"
-              style={{ accentColor: theme.accentColor }}
+              className="flex-1 min-w-[70px] cursor-pointer accent-[#22C55E]"
             />
             <button
               type="button"
               onClick={() => handleVolumeChange(Math.min(1, Number(((muted ? 0 : volume) + 0.1).toFixed(2))))}
               aria-label="Increase video volume"
-              className="p-1 rounded-lg cursor-pointer shrink-0 opacity-85 hover:opacity-100"
+              className="p-1 rounded-lg cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -1698,30 +1675,93 @@ export function QuranVideoRecitationView() {
               {Math.round((muted ? 0 : volume) * 100)}%
             </span>
           </div>
-        </footer>
-      </div>
+        </section>
 
-      {/* ============== OFFLINE VIDEO QUR'AN DOWNLOAD BAR ============== */}
-      <section className="uc-surface rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
-              <HardDrive className="w-4 h-4 uc-gold-text" /> Offline Video Qur&apos;an
-            </h2>
-            <p className="text-[11px] uc-text-muted mt-0.5">
-              Surah {surah.name}:{' '}
-              <span className="font-mono-num font-bold">
-                {Math.min(currentSurahCachedAyahs, surah.ayahs)}/{surah.ayahs}
-              </span>{' '}
-              verses saved · {offlineCompleteSurahCount} full Surahs offline for {reciter.name}
-            </p>
+        {/* Subtitles & Stage Tools */}
+        <section className="space-y-3">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+            Display &amp; Tools
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                ['both', 'AR + EN + HA'],
+                ['en', 'AR + EN'],
+                ['ha', 'AR + HA'],
+                ['ar', 'Arabic Only'],
+              ] as [TranslationDisplay, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTransMode(id)}
+                className={`py-2 px-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  transMode === id
+                    ? 'bg-[#0B5D3B] text-[#FACC15] border-[#22C55E]'
+                    : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setFontScale((f) => (f >= 1.25 ? 0.85 : Number((f + 0.15).toFixed(2))))}
+              className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Subtitles className="w-3.5 h-3.5 text-[#FACC15]" /> Size ({Math.round(fontScale * 100)}%)
+            </button>
+            <button
+              type="button"
+              onClick={toggleCamPip}
+              className={`py-2 px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                camPipOn
+                  ? 'bg-red-600 border-red-400 text-white'
+                  : 'bg-white/10 hover:bg-white/15 border-white/10 text-white'
+              }`}
+            >
+              {camPipOn ? <CameraOff className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
+              {camPipOn ? 'Hide Camera' : 'Camera PiP'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadCard}
+              className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#FACC15]" /> Verse Card
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {isFullscreen ? 'Exit Full' : 'True Fullscreen'}
+            </button>
+          </div>
+        </section>
+
+        {/* Offline Video Qur'an */}
+        <section className="space-y-2.5">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15] inline-flex items-center gap-1.5">
+            <HardDrive className="w-3.5 h-3.5" /> Offline Video Qur&apos;an
+          </div>
+          <p className="text-[11px] text-slate-300">
+            Surah {surah.name}:{' '}
+            <span className="font-mono-num font-bold text-white">
+              {Math.min(currentSurahCachedAyahs, surah.ayahs)}/{surah.ayahs}
+            </span>{' '}
+            verses saved · {offlineCompleteSurahCount} full Surahs offline
+          </p>
+          <div className="flex flex-col gap-2">
             {currentSurahOfflineComplete ? (
               <button
                 type="button"
                 onClick={() => void handleRemoveCurrentSurahOffline()}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600/15 border border-emerald-600/35 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" /> Saved Offline
                 <Trash2 className="w-3 h-3 ml-1 opacity-75" />
@@ -1731,7 +1771,7 @@ export function QuranVideoRecitationView() {
                 type="button"
                 disabled={Boolean(videoDlProgress)}
                 onClick={() => void handleDownloadCurrentSurahOffline()}
-                className="px-3 py-1.5 rounded-xl uc-btn-primary text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#0E7449] text-white text-xs font-bold disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <CloudDownload className="w-3.5 h-3.5" /> Save Surah {surah.number} Offline
               </button>
@@ -1740,115 +1780,114 @@ export function QuranVideoRecitationView() {
               type="button"
               disabled={Boolean(videoDlProgress)}
               onClick={() => void handleDownloadShortSurahsVideo()}
-              className="px-3 py-1.5 rounded-xl uc-surface-alt border uc-border text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5 hover:border-[#0B5D3B] cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <CloudDownload className="w-3.5 h-3.5" /> Save Short Surahs (1, 78–114)
             </button>
           </div>
-        </div>
-
-        {videoDlProgress && (
-          <div className="p-3 rounded-xl uc-surface-alt border uc-border space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold inline-flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin uc-gold-text" />
-                Saving {videoDlProgress.label}
-                {videoDlProgress.surahTotal > 1
-                  ? ` (${videoDlProgress.surahDone}/${videoDlProgress.surahTotal} Surahs)`
-                  : ''}
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono-num font-bold">
-                  {videoDlProgress.ayahDone}/{videoDlProgress.ayahTotal || '?'} vv
+          {videoDlProgress && (
+            <div className="p-2.5 rounded-xl bg-[#020B1A] border border-white/15 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold inline-flex items-center gap-1.5 truncate">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FACC15] shrink-0" />
+                  Saving {videoDlProgress.label}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => videoDlAbortRef.current?.abort()}
-                  className="p-1 rounded hover:bg-black/10 cursor-pointer"
-                  aria-label="Cancel offline video download"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono-num font-bold">
+                    {videoDlProgress.ayahDone}/{videoDlProgress.ayahTotal || '?'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => videoDlAbortRef.current?.abort()}
+                    className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                    aria-label="Cancel offline video download"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-[#22C55E] transition-all duration-300"
+                  style={{
+                    width: `${
+                      videoDlProgress.ayahTotal > 0
+                        ? Math.min(100, Math.round((videoDlProgress.ayahDone / videoDlProgress.ayahTotal) * 100))
+                        : 10
+                    }%`,
+                  }}
+                />
               </div>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-black/10 overflow-hidden">
-              <div
-                className="h-full bg-[#0B5D3B] transition-all duration-300"
-                style={{
-                  width: `${
-                    videoDlProgress.ayahTotal > 0
-                      ? Math.min(100, Math.round((videoDlProgress.ayahDone / videoDlProgress.ayahTotal) * 100))
-                      : 10
-                  }%`,
-                }}
-              />
+          )}
+        </section>
+
+        {/* Font Style Design */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15] inline-flex items-center gap-1.5">
+              <Type className="w-3.5 h-3.5" /> Font Style
             </div>
+            <span className="text-[11px] text-slate-300">{fontStyle.name}</span>
           </div>
-        )}
-      </section>
-
-      {/* ============== BOTTOM TRAY: FONT STYLES & VIDEO THEMES ============== */}
-      <section className="uc-surface rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
-            <Type className="w-4 h-4 uc-gold-text" /> Font Style Design
-          </h2>
-          <span className="text-[11px] uc-text-muted">{fontStyle.name}</span>
-        </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          {ARABIC_FONT_STYLES.map((fs) => {
-            const active = fs.id === fontId;
-            return (
-              <button
-                key={fs.id}
-                type="button"
-                onClick={() => setFontId(fs.id)}
-                className={`p-2 rounded-xl border-2 text-center transition-all cursor-pointer ${
-                  active
-                    ? 'border-[#0B5D3B] bg-[#0B5D3B]/10 shadow-sm'
-                    : 'uc-surface-alt uc-border hover:border-[#0B5D3B]/40'
-                }`}
-              >
-                <div
-                  dir="rtl"
-                  className="text-lg leading-relaxed"
-                  style={{ fontFamily: fs.family, fontWeight: fs.weight }}
+          <div className="grid grid-cols-2 gap-2">
+            {ARABIC_FONT_STYLES.map((fs) => {
+              const active = fs.id === fontId;
+              return (
+                <button
+                  key={fs.id}
+                  type="button"
+                  onClick={() => setFontId(fs.id)}
+                  className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
+                    active
+                      ? 'border-[#FACC15] bg-[#0B5D3B]/60'
+                      : 'bg-white/5 border-white/10 hover:bg-white/10'
+                  }`}
                 >
-                  بِسْمِ اللَّهِ
-                </div>
-                <div className="text-[10px] font-bold truncate">{fs.name}</div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                  <div
+                    dir="rtl"
+                    className="text-lg leading-relaxed"
+                    style={{ fontFamily: fs.family, fontWeight: fs.weight }}
+                  >
+                    بِسْمِ اللَّهِ
+                  </div>
+                  <div className="text-[10px] font-bold truncate">{fs.name}</div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-      <section className="uc-surface rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
-            <Palette className="w-4 h-4 uc-gold-text" /> Video Themes
-          </h2>
-          <span className="text-[11px] uc-text-muted">{theme.name}</span>
-        </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          {VIDEO_THEMES.map((t) => {
-            const active = t.id === themeId;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setThemeId(t.id)}
-                className={`p-2 rounded-xl border-2 text-left transition-all cursor-pointer space-y-1.5 ${
-                  active ? 'border-[#0B5D3B] scale-[1.02] shadow-md' : 'uc-border hover:opacity-90'
-                }`}
-              >
-                <div className="h-8 rounded-lg w-full shadow-inner" style={{ background: t.swatch }} />
-                <div className="text-[10px] font-bold truncate">{t.name}</div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+        {/* Video Themes */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15] inline-flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5" /> Video Theme
+            </div>
+            <span className="text-[11px] text-slate-300">{theme.name}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {VIDEO_THEMES.map((t) => {
+              const active = t.id === themeId;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setThemeId(t.id)}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                    active
+                      ? 'border-[#FACC15] bg-[#0B5D3B]/50'
+                      : 'bg-white/5 border-white/10 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="h-7 rounded-lg w-full shadow-inner" style={{ background: t.swatch }} />
+                  <div className="text-[10px] font-bold truncate">{t.name}</div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </ImmersiveSettingsDrawer>
     </div>
   );
 }

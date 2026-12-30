@@ -42,11 +42,14 @@ import { FbLiveStudioPanel } from './FbLiveStudioPanel';
 import { FbLiveHistoryPanel } from './FbLiveHistoryPanel';
 import { FbLiveWatchPanel } from './FbLiveWatchPanel';
 import { syncPublicFbChannel } from '../../lib/fbPublicChannels';
+import { useOnlineStatus } from '../../hooks/usePWAInstall';
+import { OfflineStreamNotice } from '../OfflineStreamNotice';
 
 type FbTab = 'watch' | 'home' | 'pages' | 'studio' | 'history' | 'settings';
 
 export function FbLiveView() {
   const { user, showToast, setRoute } = useApp();
+  const isOnline = useOnlineStatus();
   const [tab, setTab] = useState<FbTab>('watch');
   const [liveCount, setLiveCount] = useState(0);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
@@ -293,7 +296,16 @@ export function FbLiveView() {
   if (!isVerifiedMember) {
     return (
       <div className="pb-10">
-        <FbLiveWatchPanel onNotify={showToast} isBroadcaster={false} />
+        {!isOnline ? (
+          <OfflineStreamNotice
+            serviceLabel="Facebook Live Watch TV"
+            onRetry={() => {
+              void loadConfig();
+            }}
+          />
+        ) : (
+          <FbLiveWatchPanel onNotify={showToast} isBroadcaster={false} />
+        )}
       </div>
     );
   }
@@ -521,14 +533,34 @@ export function FbLiveView() {
 
       {/* Tab Content */}
       {tab === 'watch' && (
-        <FbLiveWatchPanel
-          onNotify={showToast}
-          onGoToStudio={() => openFullScreenStudio()}
-          isBroadcaster={canGoLiveFb}
+        !isOnline ? (
+          <OfflineStreamNotice
+            serviceLabel="Facebook Live Watch TV"
+            onRetry={() => {
+              void loadConfig();
+              void loadAccountAndPages();
+            }}
+          />
+        ) : (
+          <FbLiveWatchPanel
+            onNotify={showToast}
+            onGoToStudio={() => openFullScreenStudio()}
+            isBroadcaster={canGoLiveFb}
+          />
+        )
+      )}
+
+      {tab === 'home' && canGoLiveFb && !isOnline && (
+        <OfflineStreamNotice
+          serviceLabel="Facebook Live TV & Studio"
+          onRetry={() => {
+            void loadConfig();
+            void loadAccountAndPages();
+          }}
         />
       )}
 
-      {tab === 'home' && canGoLiveFb && (
+      {tab === 'home' && canGoLiveFb && isOnline && (
         <div className="space-y-4">
           {liveCount > 0 && (
             <button
@@ -616,23 +648,39 @@ export function FbLiveView() {
       )}
 
       {tab === 'pages' && (
-        <FbLivePagesPanel
-          config={config}
-          authStatus={authStatus}
-          pages={pages}
-          selectedPageIds={selectedPageIds}
-          onToggleSelectPage={toggleSelectPage}
-          getToken={getToken}
-          onRefreshAll={loadAccountAndPages}
-          onNotify={showToast}
-          onGoToStudio={() => setTab('studio')}
-          isSignedIn={Boolean(user)}
-          isEmailVerified={Boolean(user?.emailVerified)}
-        />
+        !isOnline ? (
+          <OfflineStreamNotice
+            serviceLabel="Facebook Live Pages"
+            onRetry={() => void loadAccountAndPages()}
+          />
+        ) : (
+          <FbLivePagesPanel
+            config={config}
+            authStatus={authStatus}
+            pages={pages}
+            selectedPageIds={selectedPageIds}
+            onToggleSelectPage={toggleSelectPage}
+            getToken={getToken}
+            onRefreshAll={loadAccountAndPages}
+            onNotify={showToast}
+            onGoToStudio={() => setTab('studio')}
+            isSignedIn={Boolean(user)}
+            isEmailVerified={Boolean(user?.emailVerified)}
+          />
+        )
       )}
 
       {tab === 'studio' && (
-        canGoLiveFb ? (
+        !isOnline ? (
+          <OfflineStreamNotice
+            serviceLabel="Facebook Live Studio"
+            dark={fullScreenStudio}
+            onRetry={() => {
+              void loadConfig();
+              void loadAccountAndPages();
+            }}
+          />
+        ) : canGoLiveFb ? (
           <div className={fullScreenStudio ? 'flex-1 min-h-0 flex flex-col px-2 sm:px-3 pb-2 overflow-y-auto' : ''}>
             <FbLiveStudioPanel
               userUid={user?.uid || null}

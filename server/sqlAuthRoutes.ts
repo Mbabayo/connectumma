@@ -399,6 +399,10 @@ export interface FirebaseTokenVerifyFn {
 }
 
 export interface SqlAuthStoreWithHandlers extends SqlAuthStore {
+  requireAdmin: (
+    req: express.Request,
+    res: express.Response
+  ) => { user: RawUserRow; wallet: RawWalletRow; tokenHash: string } | null;
   paystackHandlers: PaystackWebhookHandlers;
 }
 
@@ -2665,5 +2669,5 @@ export function registerSqlAuthRoutes(
     },
   };
 
-  return { ...store, paystackHandlers };
+  return { ...store, requireAdmin, paystackHandlers };
 }

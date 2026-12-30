@@ -19,6 +19,7 @@ function createFirestoreDb() {
   const baseSettings = isBrowser
     ? {
         experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 30 },
         ignoreUndefinedProperties: true,
       }
     : {
@@ -182,9 +183,14 @@ export async function testFirestoreConnection(): Promise<boolean> {
         ? String((error as { code?: unknown }).code ?? '').toLowerCase()
         : '';
 
-    if (code === 'not-found' || code === 'invalid-argument' || message.includes('database')) {
+    if (code === 'invalid-argument' || (code === 'not-found' && message.includes('database'))) {
       console.error('Please check your Firebase configuration.', error);
       return false;
+    }
+
+    // A missing test/connection document still confirms the Firestore backend is online.
+    if (code === 'not-found') {
+      return true;
     }
 
     const isTransientOffline =

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Building2, Check, CheckCircle2, Copy, Loader2, RefreshCw, Wallet, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
@@ -143,14 +143,10 @@ export function AdminWalletAccountPanel() {
           .filter(Boolean)
           .join('\n')
           .slice(0, 1000);
-        setDoc(
-          doc(db, 'appConfig', 'teacherPricing'),
-          {
-            paymentInstructions: formattedInstructions,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        ).catch(() => null);
+        updateDoc(doc(db, 'appConfig', 'teacherPricing'), {
+          paymentInstructions: formattedInstructions,
+          updatedAt: serverTimestamp(),
+        }).catch(() => null);
       }
 
       setRefreshTick((v) => v + 1);

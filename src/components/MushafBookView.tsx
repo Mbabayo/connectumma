@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   BookOpen,
@@ -570,6 +571,11 @@ interface MushafBookViewProps {
   fontSize: number;
   onFontSizeChange: (nextSize: number) => void;
   onPlayPronunciation: (arabic: string) => void;
+  /** When true, toolbar & scrubber are hidden from the reading canvas and portaled into Settings drawer. */
+  immersiveControls?: boolean;
+  toolbarPortalTarget?: HTMLElement | null;
+  /** Called whenever the displayed Mushaf page changes (next/prev/jump/swipe/keyboard/scrubber). */
+  onPageChange?: (page: number) => void;
 }
 
 export function MushafBookView({
@@ -578,6 +584,9 @@ export function MushafBookView({
   fontSize,
   onFontSizeChange,
   onPlayPronunciation,
+  immersiveControls = false,
+  toolbarPortalTarget = null,
+  onPageChange,
 }: MushafBookViewProps) {
   const { bookmarks, addBookmark, removeBookmark, prefs, showToast } = useApp();
 
@@ -705,8 +714,9 @@ export function MushafBookView({
       setTurnDir(targetPage >= currentPage ? 'next' : 'prev');
       setCurrentPage(targetPage);
       setSelectedAyah(null);
+      onPageChange?.(targetPage);
     }
-  }, [activeSurahNumber, currentPage]);
+  }, [activeSurahNumber, currentPage, onPageChange]);
 
   // Fetch right/primary page
   useEffect(() => {
@@ -803,13 +813,14 @@ export function MushafBookView({
       setTurnDir(dir);
       setCurrentPage(clamped);
       setSelectedAyah(null);
+      onPageChange?.(clamped);
       const surahOnPage = getFirstSurahOnPage(clamped);
       if (surahOnPage !== lastSyncedSurahRef.current) {
         lastSyncedSurahRef.current = surahOnPage;
         onSurahChange(surahOnPage);
       }
     },
-    [currentPage, onSurahChange]
+    [currentPage, onPageChange, onSurahChange]
   );
 
   const step = showTwoPageSpread ? 2 : 1;
@@ -918,10 +929,10 @@ export function MushafBookView({
     ? `${selectedAyah.surahNumber}:${selectedAyah.numberInSurah}`
     : null;
 
-  return (
-    <div className="space-y-4">
+  const toolbarControls = (
+    <div className="space-y-3">
       {/* Compact Printed Mushaf Toolbar */}
-      <div className="uc-surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="uc-surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 border uc-border">
         {/* Left: Juz selector + Page number jump */}
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -980,7 +991,7 @@ export function MushafBookView({
             }`}
           >
             <Bookmark className={`w-3.5 h-3.5 ${currentPageBookmarked ? 'fill-current' : ''}`} />
-            <span className="hidden sm:inline">{currentPageBookmarked ? 'Ribbon Set' : 'Bookmark'}</span>
+            <span>{currentPageBookmarked ? 'Ribbon Set' : 'Bookmark'}</span>
           </button>
 
           {isDesktop && (
@@ -1058,6 +1069,34 @@ export function MushafBookView({
           ))}
         </div>
       )}
+
+      {/* Smooth RTL Page Scrubber (right = Page 1, left = Page 604) */}
+      {immersiveControls && (
+        <div className="uc-surface rounded-2xl px-4 py-3 flex items-center gap-3 text-xs border uc-border">
+          <span className="font-mono-num uc-text-muted shrink-0">604</span>
+          <input
+            type="range"
+            min={1}
+            max={TOTAL_MUSHAF_PAGES}
+            value={rightPageNum}
+            dir="rtl"
+            onChange={(e) => goToPage(Number(e.target.value))}
+            aria-label="Scrub Mushaf pages"
+            className="flex-1 accent-[#0B5D3B] cursor-pointer"
+          />
+          <span className="font-mono-num uc-text-muted shrink-0">1</span>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {immersiveControls
+        ? toolbarPortalTarget
+          ? createPortal(toolbarControls, toolbarPortalTarget)
+          : null
+        : toolbarControls}
 
       {/* ============== PHYSICAL HARD-COPY LEATHER-BOUND MUSHAF ============== */}
       <div
@@ -1187,21 +1226,23 @@ export function MushafBookView({
         </div>
       </div>
 
-      {/* Smooth RTL Page Scrubber (right = Page 1, left = Page 604) */}
-      <div className="uc-surface rounded-2xl px-4 py-3 flex items-center gap-3 text-xs">
-        <span className="font-mono-num uc-text-muted shrink-0">604</span>
-        <input
-          type="range"
-          min={1}
-          max={TOTAL_MUSHAF_PAGES}
-          value={rightPageNum}
-          dir="rtl"
-          onChange={(e) => goToPage(Number(e.target.value))}
-          aria-label="Scrub Mushaf pages"
-          className="flex-1 accent-[#0B5D3B] cursor-pointer"
-        />
-        <span className="font-mono-num uc-text-muted shrink-0">1</span>
-      </div>
+      {/* Smooth RTL Page Scrubber (shown inline only when not in immersive mode) */}
+      {!immersiveControls && (
+        <div className="uc-surface rounded-2xl px-4 py-3 flex items-center gap-3 text-xs">
+          <span className="font-mono-num uc-text-muted shrink-0">604</span>
+          <input
+            type="range"
+            min={1}
+            max={TOTAL_MUSHAF_PAGES}
+            value={rightPageNum}
+            dir="rtl"
+            onChange={(e) => goToPage(Number(e.target.value))}
+            aria-label="Scrub Mushaf pages"
+            className="flex-1 accent-[#0B5D3B] cursor-pointer"
+          />
+          <span className="font-mono-num uc-text-muted shrink-0">1</span>
+        </div>
+      )}
 
       {/* ============== TAP-A-VERSE TRANSLATION & TAFSIR SHEET ============== */}
       {selectedAyah && (
@@ -1215,7 +1256,11 @@ export function MushafBookView({
                 {selectedAyah.surahName} {selectedAyah.surahNumber}:{selectedAyah.numberInSurah} · Juz {selectedAyah.juz} · Page {selectedAyah.page}
               </div>
               <p className="font-arabic text-2xl mt-2 leading-[2.1] text-right" dir="rtl">
-                {selectedAyah.text}
+                {stripLeadingBismillah(
+                  selectedAyah.text,
+                  selectedAyah.surahNumber,
+                  selectedAyah.numberInSurah
+                )}
               </p>
             </div>
             <button

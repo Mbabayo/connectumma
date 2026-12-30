@@ -31,6 +31,7 @@ import { FbLiveAdminPanel } from './fblive/FbLiveAdminPanel';
 import { AudioAdminPanel } from './audio/AudioAdminPanel';
 import { AdminUsersPanel } from './admin/AdminUsersPanel';
 import { AdminWalletAccountPanel } from './admin/AdminWalletAccountPanel';
+import { AdminApkPanel } from './admin/AdminApkPanel';
 
 interface FlagRow {
   id: string;
@@ -125,6 +126,8 @@ export function AdminDashboardView() {
     'Transfer to the official UMMAH CONNECT account and enter your payment reference below. An administrator will verify and activate your access.'
   );
   const [savingPricing, setSavingPricing] = useState(false);
+  const [pricingMsg, setPricingMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
 
   // Student subscription payment requests
   const [subRequests, setSubRequests] = useState<SubRequestRow[]>([]);
@@ -152,7 +155,7 @@ export function AdminDashboardView() {
   const loadData = async () => {
     if (!isAdmin || !user) return;
     try {
-      const [uSnap, aSnap, bSnap, fSnap, tSnap, pSnap, sSnap, wSnap, wbSnap, depSnap] = await Promise.all([
+      const results = await Promise.allSettled([
         getDocs(query(collection(db, 'users'), limit(100))),
         getDocs(query(collection(db, 'announcements'), limit(50))),
         getDocs(query(collection(db, 'libraryCatalog'), limit(50))),
@@ -165,28 +168,34 @@ export function AdminDashboardView() {
         getDocs(query(collection(db, 'walletDeposits'), limit(80))),
       ]);
 
-      const apps: TeacherAppRow[] = tSnap.docs.map((dc) => {
-        const d = dc.data();
-        return {
-          uid: dc.id,
-          fullName: String(d.fullName ?? ''),
-          email: String(d.email ?? ''),
-          specialty: String(d.specialty ?? ''),
-          languages: Array.isArray(d.languages) ? d.languages.map((x) => String(x)) : [],
-          qualifications: String(d.qualifications ?? ''),
-          stateCity: String(d.stateCity ?? ''),
-          status: (d.status as TeacherAppRow['status']) || 'pending',
-          reviewNote: String(d.reviewNote ?? ''),
-        };
-      });
-      apps.sort((a, b) => {
-        const rank = (s: string) => (s === 'pending' ? 0 : s === 'approved' ? 1 : 2);
-        return rank(a.status) - rank(b.status);
-      });
-      setTeacherApps(apps);
+      const [uRes, aRes, bRes, fRes, tRes, pRes, sRes, wRes, wbRes, depRes] = results;
 
-      if (pSnap.exists()) {
-        const p = pSnap.data();
+      let approvedTeachersCount = 0;
+      if (tRes.status === 'fulfilled') {
+        const apps: TeacherAppRow[] = tRes.value.docs.map((dc) => {
+          const d = dc.data();
+          return {
+            uid: dc.id,
+            fullName: String(d.fullName ?? ''),
+            email: String(d.email ?? ''),
+            specialty: String(d.specialty ?? ''),
+            languages: Array.isArray(d.languages) ? d.languages.map((x) => String(x)) : [],
+            qualifications: String(d.qualifications ?? ''),
+            stateCity: String(d.stateCity ?? ''),
+            status: (d.status as TeacherAppRow['status']) || 'pending',
+            reviewNote: String(d.reviewNote ?? ''),
+          };
+        });
+        apps.sort((a, b) => {
+          const rank = (s: string) => (s === 'pending' ? 0 : s === 'approved' ? 1 : 2);
+          return rank(a.status) - rank(b.status);
+        });
+        setTeacherApps(apps);
+        approvedTeachersCount = apps.filter((a) => a.status === 'approved').length;
+      }
+
+      if (pRes.status === 'fulfilled' && pRes.value.exists()) {
+        const p = pRes.value.data();
         setCurrency(String(p.currency ?? 'NGN'));
         setDailyPrice(String(p.dailyPrice ?? 500));
         setWeeklyPrice(String(p.weeklyPrice ?? 2500));
@@ -198,95 +207,106 @@ export function AdminDashboardView() {
         if (p.paymentInstructions) setPaymentInstructions(String(p.paymentInstructions));
       }
 
-      const reqs: SubRequestRow[] = sSnap.docs.map((dc) => {
-        const d = dc.data();
-        return {
-          id: dc.id,
-          studentUid: String(d.studentUid ?? ''),
-          studentName: String(d.studentName ?? ''),
-          studentEmail: String(d.studentEmail ?? ''),
-          plan: (d.plan as SubRequestRow['plan']) || 'monthly',
-          amount: Number(d.amount ?? 0),
-          currency: String(d.currency ?? 'NGN'),
-          paymentReference: String(d.paymentReference ?? ''),
-          paymentMethod: String(d.paymentMethod ?? 'bank_transfer'),
-          status: (d.status as SubRequestRow['status']) || 'pending',
-          reviewNote: String(d.reviewNote ?? ''),
-        };
-      });
-      reqs.sort((a, b) => (a.status === 'pending' ? -1 : 1) - (b.status === 'pending' ? -1 : 1));
-      setSubRequests(reqs);
-
-      const entries: WalletEntryRow[] = wSnap.docs.map((dc) => {
-        const d = dc.data();
-        return {
-          id: dc.id,
-          teacherUid: String(d.teacherUid ?? ''),
-          teacherName: String(d.teacherName ?? ''),
-          sessionTitle: String(d.sessionTitle ?? ''),
-          sessionDate: String(d.sessionDate ?? ''),
-          hours: Number(d.hours ?? 0),
-          hourlyRate: Number(d.hourlyRate ?? 0),
-          amount: Number(d.amount ?? 0),
-          currency: String(d.currency ?? 'NGN'),
-          notes: String(d.notes ?? ''),
-          status: (d.status as WalletEntryRow['status']) || 'pending',
-          reviewNote: String(d.reviewNote ?? ''),
-        };
-      });
-      entries.sort((a, b) => {
-        const r = (s: string) => (s === 'pending' ? 0 : s === 'approved' ? 1 : s === 'paid' ? 2 : 3);
-        return r(a.status) - r(b.status);
-      });
-      setWalletEntries(entries);
-
-      const banks: Record<string, TeacherBankInfo> = {};
-      wbSnap.docs.forEach((dc) => {
-        const d = dc.data();
-        banks[dc.id] = {
-          bankName: String(d.bankName ?? ''),
-          accountName: String(d.accountName ?? ''),
-          accountNumber: String(d.accountNumber ?? ''),
-        };
-      });
-      setBankMap(banks);
-
-      const deps: DepositRequestRow[] = depSnap.docs.map((dc) => {
-        const d = dc.data();
-        return {
-          id: dc.id,
-          studentUid: String(d.studentUid ?? ''),
-          studentName: String(d.studentName ?? ''),
-          studentEmail: String(d.studentEmail ?? ''),
-          amount: Number(d.amount ?? 0),
-          currency: String(d.currency ?? 'NGN'),
-          paymentReference: String(d.paymentReference ?? ''),
-          paymentMethod: String(d.paymentMethod ?? 'bank_transfer'),
-          status: (d.status as DepositRequestRow['status']) || 'pending',
-          reviewNote: String(d.reviewNote ?? ''),
-        };
-      });
-      deps.sort((a, b) => (a.status === 'pending' ? -1 : 1) - (b.status === 'pending' ? -1 : 1));
-      setDepositRequests(deps);
-
-      setStats({
-        users: uSnap.size,
-        announcements: aSnap.size,
-        books: bSnap.size,
-        flags: fSnap.size,
-        teachers: apps.filter((a) => a.status === 'approved').length,
-      });
-      setFlags(
-        fSnap.docs.map((dc) => {
+      if (sRes.status === 'fulfilled') {
+        const reqs: SubRequestRow[] = sRes.value.docs.map((dc) => {
           const d = dc.data();
           return {
             id: dc.id,
-            question: String(d.question ?? ''),
-            reason: String(d.reason ?? ''),
-            status: String(d.status ?? 'pending'),
+            studentUid: String(d.studentUid ?? ''),
+            studentName: String(d.studentName ?? ''),
+            studentEmail: String(d.studentEmail ?? ''),
+            plan: (d.plan as SubRequestRow['plan']) || 'monthly',
+            amount: Number(d.amount ?? 0),
+            currency: String(d.currency ?? 'NGN'),
+            paymentReference: String(d.paymentReference ?? ''),
+            paymentMethod: String(d.paymentMethod ?? 'bank_transfer'),
+            status: (d.status as SubRequestRow['status']) || 'pending',
+            reviewNote: String(d.reviewNote ?? ''),
           };
-        })
-      );
+        });
+        reqs.sort((a, b) => (a.status === 'pending' ? -1 : 1) - (b.status === 'pending' ? -1 : 1));
+        setSubRequests(reqs);
+      }
+
+      if (wRes.status === 'fulfilled') {
+        const entries: WalletEntryRow[] = wRes.value.docs.map((dc) => {
+          const d = dc.data();
+          return {
+            id: dc.id,
+            teacherUid: String(d.teacherUid ?? ''),
+            teacherName: String(d.teacherName ?? ''),
+            sessionTitle: String(d.sessionTitle ?? ''),
+            sessionDate: String(d.sessionDate ?? ''),
+            hours: Number(d.hours ?? 0),
+            hourlyRate: Number(d.hourlyRate ?? 0),
+            amount: Number(d.amount ?? 0),
+            currency: String(d.currency ?? 'NGN'),
+            notes: String(d.notes ?? ''),
+            status: (d.status as WalletEntryRow['status']) || 'pending',
+            reviewNote: String(d.reviewNote ?? ''),
+          };
+        });
+        entries.sort((a, b) => {
+          const r = (s: string) => (s === 'pending' ? 0 : s === 'approved' ? 1 : s === 'paid' ? 2 : 3);
+          return r(a.status) - r(b.status);
+        });
+        setWalletEntries(entries);
+      }
+
+      if (wbRes.status === 'fulfilled') {
+        const banks: Record<string, TeacherBankInfo> = {};
+        wbRes.value.docs.forEach((dc) => {
+          const d = dc.data();
+          banks[dc.id] = {
+            bankName: String(d.bankName ?? ''),
+            accountName: String(d.accountName ?? ''),
+            accountNumber: String(d.accountNumber ?? ''),
+          };
+        });
+        setBankMap(banks);
+      }
+
+      if (depRes.status === 'fulfilled') {
+        const deps: DepositRequestRow[] = depRes.value.docs.map((dc) => {
+          const d = dc.data();
+          return {
+            id: dc.id,
+            studentUid: String(d.studentUid ?? ''),
+            studentName: String(d.studentName ?? ''),
+            studentEmail: String(d.studentEmail ?? ''),
+            amount: Number(d.amount ?? 0),
+            currency: String(d.currency ?? 'NGN'),
+            paymentReference: String(d.paymentReference ?? ''),
+            paymentMethod: String(d.paymentMethod ?? 'bank_transfer'),
+            status: (d.status as DepositRequestRow['status']) || 'pending',
+            reviewNote: String(d.reviewNote ?? ''),
+          };
+        });
+        deps.sort((a, b) => (a.status === 'pending' ? -1 : 1) - (b.status === 'pending' ? -1 : 1));
+        setDepositRequests(deps);
+      }
+
+      setStats((prev) => ({
+        users: uRes.status === 'fulfilled' ? uRes.value.size : prev.users,
+        announcements: aRes.status === 'fulfilled' ? aRes.value.size : prev.announcements,
+        books: bRes.status === 'fulfilled' ? bRes.value.size : prev.books,
+        flags: fRes.status === 'fulfilled' ? fRes.value.size : prev.flags,
+        teachers: tRes.status === 'fulfilled' ? approvedTeachersCount : prev.teachers,
+      }));
+
+      if (fRes.status === 'fulfilled') {
+        setFlags(
+          fRes.value.docs.map((dc) => {
+            const d = dc.data();
+            return {
+              id: dc.id,
+              question: String(d.question ?? ''),
+              reason: String(d.reason ?? ''),
+              status: String(d.status ?? 'pending'),
+            };
+          })
+        );
+      }
     } catch (err) {
       console.warn('Admin load error:', err);
     }
@@ -307,10 +327,34 @@ export function AdminDashboardView() {
     );
   }
 
+  const reportWriteError = (err: unknown, op: OperationType, path: string): void => {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '').toLowerCase()
+        : '';
+    const friendly =
+      code === 'permission-denied'
+        ? 'Permission denied. Make sure you are signed in with a verified administrator email (e.g. abuahmadpos@gmail.com or mbabayos@gmail.com).'
+        : code === 'unavailable' || rawMsg.toLowerCase().includes('offline')
+        ? 'Database is momentarily unreachable. Check your internet connection and click Save again.'
+        : rawMsg || 'Could not save changes. Please try again.';
+    setActionErr(friendly);
+    showToast(friendly);
+    if (code === 'permission-denied') {
+      handleFirestoreError(err, op, path);
+    }
+  };
+
   const savePricingConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      setPricingMsg({ type: 'err', text: 'Sign in with your Google/Firebase administrator account to save pricing.' });
+      return;
+    }
     setSavingPricing(true);
+    setPricingMsg(null);
+    setActionErr(null);
     try {
       await setDoc(doc(db, 'appConfig', 'teacherPricing'), {
         currency: currency.trim().toUpperCase().slice(0, 10) || 'NGN',
@@ -330,10 +374,18 @@ export function AdminDashboardView() {
         target: 'appConfig/teacherPricing',
         details: `${currency} D:${dailyPrice} W:${weeklyPrice} M:${monthlyPrice} Rate:${hourlyTeacherRate}/hr Min:${perMinuteRate}/m SLA:${teacherApprovalSlaHours}h`.slice(0, 200),
         createdAt: serverTimestamp(),
-      });
+      }).catch(() => undefined);
+      setPricingMsg({ type: 'ok', text: 'Saved successfully to Firestore!' });
       showToast('Pricing, per-minute wallet rate & teacher payout settings saved');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'appConfig/teacherPricing');
+      const msg =
+        typeof err === 'object' && err !== null && 'code' in err && String((err as { code?: unknown }).code) === 'permission-denied'
+          ? 'Permission denied. Sign in with a verified administrator Google account to save pricing.'
+          : err instanceof Error
+          ? err.message
+          : 'Could not save pricing settings.';
+      setPricingMsg({ type: 'err', text: msg });
+      reportWriteError(err, OperationType.WRITE, 'appConfig/teacherPricing');
     } finally {
       setSavingPricing(false);
     }
@@ -371,7 +423,7 @@ export function AdminDashboardView() {
         target: req.studentUid,
         details: `${req.studentName} · ${req.plan} · ${req.currency} ${req.amount} (${req.paymentReference})`.slice(0, 200),
         createdAt: serverTimestamp(),
-      });
+      }).catch(() => undefined);
       showToast(
         decision === 'approved'
           ? `Student ${req.plan} subscription activated!`
@@ -379,7 +431,7 @@ export function AdminDashboardView() {
       );
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `subscriptionRequests/${req.id}`);
+      reportWriteError(err, OperationType.UPDATE, `subscriptionRequests/${req.id}`);
     }
   };
 
@@ -472,11 +524,11 @@ export function AdminDashboardView() {
         target: entry.id,
         details: `${entry.teacherName} · ${entry.hours}h · ${entry.currency} ${finalAmount}`.slice(0, 200),
         createdAt: serverTimestamp(),
-      });
+      }).catch(() => undefined);
       showToast(`Wallet entry marked ${decision} (${entry.currency} ${finalAmount.toLocaleString()})`);
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `teacherWalletEntries/${entry.id}`);
+      reportWriteError(err, OperationType.UPDATE, `teacherWalletEntries/${entry.id}`);
     }
   };
 
@@ -495,11 +547,11 @@ export function AdminDashboardView() {
         target: app.uid,
         details: `${app.fullName} — ${note || decision}`.slice(0, 200),
         createdAt: serverTimestamp(),
-      });
+      }).catch(() => undefined);
       showToast(`Teacher application ${decision}`);
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `teacherApplications/${app.uid}`);
+      reportWriteError(err, OperationType.UPDATE, `teacherApplications/${app.uid}`);
     }
   };
 
@@ -523,18 +575,19 @@ export function AdminDashboardView() {
         target: id,
         details: annTitle.slice(0, 200),
         createdAt: serverTimestamp(),
-      });
+      }).catch(() => undefined);
       setAnnTitle('');
       setAnnBody('');
       showToast('Announcement published');
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `announcements/${id}`);
+      reportWriteError(err, OperationType.CREATE, `announcements/${id}`);
     }
   };
 
   const addBook = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     const id = `book_${Date.now()}`;
     try {
       await setDoc(doc(db, 'libraryCatalog', id), {
@@ -553,11 +606,12 @@ export function AdminDashboardView() {
       showToast('Book added to library catalog');
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `libraryCatalog/${id}`);
+      reportWriteError(err, OperationType.CREATE, `libraryCatalog/${id}`);
     }
   };
 
   const resolveFlag = async (flagId: string) => {
+    if (!user) return;
     try {
       await updateDoc(doc(db, 'flaggedAnswers', flagId), {
         status: 'resolved',
@@ -566,7 +620,7 @@ export function AdminDashboardView() {
       showToast('Flag marked resolved');
       loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `flaggedAnswers/${flagId}`);
+      reportWriteError(err, OperationType.UPDATE, `flaggedAnswers/${flagId}`);
     }
   };
 
@@ -603,6 +657,9 @@ export function AdminDashboardView() {
 
       {/* OFFICIAL WALLET FUNDING ACCOUNT NUMBER & SQL DEPOSIT APPROVALS */}
       <AdminWalletAccountPanel />
+
+      {/* SMART APK UPLOAD, VERSION MANAGEMENT & DOWNLOAD ANALYTICS */}
+      <AdminApkPanel />
 
       {!user && (
         <div className="uc-surface rounded-2xl p-4 border uc-border text-xs uc-text-muted">
@@ -748,13 +805,31 @@ export function AdminDashboardView() {
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={savingPricing}
-          className="px-5 py-2.5 rounded-xl uc-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
-        >
-          {savingPricing ? 'Saving...' : 'Save Prices & Hourly Rate'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={savingPricing}
+            className="px-5 py-2.5 rounded-xl uc-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {savingPricing ? 'Saving...' : 'Save Prices & Hourly Rate'}
+          </button>
+          {pricingMsg && (
+            <span
+              className={`text-xs font-semibold ${
+                pricingMsg.type === 'ok'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-red-700 dark:text-red-300'
+              }`}
+            >
+              {pricingMsg.text}
+            </span>
+          )}
+        </div>
+        {actionErr && (
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300/40 text-xs text-red-700 dark:text-red-200">
+            {actionErr}
+          </div>
+        )}
       </form>
 
       {/* STUDENT SUBSCRIPTION PAYMENT APPROVAL QUEUE */}
