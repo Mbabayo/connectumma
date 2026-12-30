@@ -30,20 +30,22 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
     navigator.serviceWorker
       .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((registration) => {
-        const checkForUpdate = () => {
-          if (navigator.onLine) {
-            registration.update().catch(() => {});
-          }
+        let lastCheckAt = 0;
+        const MIN_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+        const checkForUpdate = (force = false) => {
+          if (!navigator.onLine) return;
+          if (!force && Date.now() - lastCheckAt < MIN_CHECK_INTERVAL_MS) return;
+          lastCheckAt = Date.now();
+          registration.update().catch(() => {});
         };
 
-        checkForUpdate();
+        checkForUpdate(true);
 
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') checkForUpdate();
+          if (document.visibilityState === 'visible') checkForUpdate(false);
         });
-        window.addEventListener('focus', checkForUpdate);
-        window.addEventListener('online', checkForUpdate);
-        window.setInterval(checkForUpdate, 5 * 60 * 1000);
+        window.addEventListener('focus', () => checkForUpdate(false));
+        window.addEventListener('online', () => checkForUpdate(true));
       })
       .catch(() => {
         // Ignore registration errors in restricted preview frames

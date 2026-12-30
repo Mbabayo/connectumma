@@ -159,4 +159,15 @@ export const RECITERS: Reciter[] = [
     surahUrl: (n) => `https://server9.mp3quran.net/hthfi/${pad3(n)}.mp3`,
     sourceLabel: 'MP3Quran CDN (Masjid an-Nabawi)',
   },
+  {
+    id: 'raad-kurdi',
+    name: "Ra'ad Al-Kurdi",
+    arabicName: 'رعد محمد الكردي',
+    style: 'Murattal',
+    country: 'Iraq (Kurdistan)',
+    initials: 'RK',
+    verified: true,
+    surahUrl: (n) => `https://cdn.mp3quran.net/audio/raad-kurdi/r1/${pad3(n)}.mp3`,
+    sourceLabel: 'MP3Quran CDN (Official Archive)',
+  },
 ];

@@ -40,16 +40,25 @@ import {
   SURAHS,
 } from '../data/quranMeta';
 import {
-  cacheUrlSilently,
+  cacheUrl,
+  deleteCachedUrl,
   deleteVideoSurahOffline,
   downloadVideoSurahOffline,
   downloadVideoSurahsBatch,
   getAllCachedVideoSurahs,
   getCachedBlobUrl,
   getVideoAyahAudioUrl,
+  isUrlCached,
+  QURAN_AUDIO_CACHE,
   QURAN_VIDEO_AYAH_CACHE,
   SHORT_SURAHS_PACK,
 } from '../lib/offlineMedia';
+import {
+  fetchMp3QuranAyahTimings,
+  findSegmentIndexAtMs,
+  getCachedMp3QuranAyahTimings,
+  type AyahTimingSegment,
+} from '../lib/mp3quranSync';
 import {
   AyahRef,
   GaplessQuranAudioEngine,
@@ -65,12 +74,28 @@ interface VideoReciter {
   arabicName: string;
   style: string;
   folder: string;
+  /** Optional full-Surah MP3 base URL paired with official MP3Quran ayah timing ID. */
+  surahAudioBase?: string;
+  mp3quranReadId?: number;
 }
+
+const pad3 = (n: number) => String(n).padStart(3, '0');
+const getSyncedSurahAudioUrl = (r: VideoReciter, surahNum: number) =>
+  r.surahAudioBase ? `${r.surahAudioBase}${pad3(surahNum)}.mp3` : '';
 
 // Shared verse URL helper imported from ../lib/offlineMedia
 
 const VERSE_RECITERS: VideoReciter[] = [
   { id: 'alafasy', name: 'Mishary Rashid Alafasy', arabicName: 'مشاري راشد العفاسي', style: 'Murattal', folder: 'Alafasy_128kbps' },
+  {
+    id: 'raad-kurdi',
+    name: "Ra'ad Al-Kurdi",
+    arabicName: 'رعد محمد الكردي',
+    style: 'Murattal',
+    folder: 'Raad_Al_Kurdi',
+    mp3quranReadId: 221,
+    surahAudioBase: 'https://cdn.mp3quran.net/audio/raad-kurdi/r1/',
+  },
   { id: 'sudais', name: 'Abdul Rahman Al-Sudais', arabicName: 'عبد الرحمن السديس', style: 'Haramain', folder: 'Abdurrahmaan_As-Sudais_192kbps' },
   { id: 'abdulbasit', name: 'Abdul Basit Abdus Samad', arabicName: 'عبد الباسط عبد الصمد', style: 'Murattal', folder: 'Abdul_Basit_Murattal_192kbps' },
   { id: 'husary', name: 'Mahmoud Khalil Al-Husary', arabicName: 'محمود خليل الحصري', style: 'Teaching', folder: 'Husary_128kbps' },
@@ -312,6 +337,11 @@ export function QuranVideoRecitationView() {
   // FALLBACK: Dual-buffer A/B HTML <audio> decks if Web Audio decoding is unavailable
   const deckARef = useRef<HTMLAudioElement | null>(null);
   const deckBRef = useRef<HTMLAudioElement | null>(null);
+  const syncedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const syncedSrcRef = useRef<string>('');
+  const syncedBlobRef = useRef<string | null>(null);
+  const syncedSegmentsRef = useRef<AyahTimingSegment[]>([]);
+  const syncedLoadTokenRef = useRef<number>(0);
   const activeDeckRef = useRef<0 | 1>(0);
   const deckSrcRef = useRef<[string, string]>(['', '']);
   const deckBlobRef = useRef<[string | null, string | null]>([null, null]);
@@ -359,14 +389,52 @@ export function QuranVideoRecitationView() {
     [surahNumber]
   );
 
+  const isSyncedSurahMode = Boolean(reciter.surahAudioBase && reciter.mp3quranReadId);
+
+  const [syncedSurahCached, setSyncedSurahCached] = useState(false);
+
   const refreshCachedVideo = useCallback(async () => {
+    if (reciter.surahAudioBase && reciter.mp3quranReadId) {
+      const cached = await isUrlCached(
+        QURAN_AUDIO_CACHE,
+        getSyncedSurahAudioUrl(reciter, surahNumber)
+      );
+      setSyncedSurahCached(cached);
+      setCachedVideoCounts(cached ? { [surahNumber]: surah.ayahs } : {});
+      return;
+    }
+    setSyncedSurahCached(false);
     const counts = await getAllCachedVideoSurahs(reciter.folder);
     setCachedVideoCounts(counts);
-  }, [reciter.folder]);
+  }, [reciter, surah.ayahs, surahNumber]);
 
   useEffect(() => {
     void refreshCachedVideo();
   }, [refreshCachedVideo]);
+
+  // Fetch & cache official MP3Quran ayah timings for synced Surah-stream reciters (e.g. Ra'ad Al-Kurdi)
+  useEffect(() => {
+    if (!reciter.mp3quranReadId) {
+      syncedSegmentsRef.current = [];
+      return;
+    }
+    const readId = reciter.mp3quranReadId;
+    const cached = getCachedMp3QuranAyahTimings(readId, surahNumber);
+    if (cached) {
+      syncedSegmentsRef.current = cached;
+      return;
+    }
+    const controller = new AbortController();
+    let alive = true;
+    fetchMp3QuranAyahTimings(readId, surahNumber, controller.signal).then((segs) => {
+      if (!alive) return;
+      syncedSegmentsRef.current = segs;
+    });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [reciter.mp3quranReadId, surahNumber]);
 
   const transitionToVerse = useCallback(
     (nextSurah: number, nextIdx: number, dir: 'next' | 'prev') => {
@@ -450,6 +518,10 @@ export function QuranVideoRecitationView() {
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
       engine.dispose();
       gaplessEngineRef.current = null;
+      if (syncedBlobRef.current) {
+        URL.revokeObjectURL(syncedBlobRef.current);
+        syncedBlobRef.current = null;
+      }
       deckBlobRef.current.forEach((b) => {
         if (b) URL.revokeObjectURL(b);
       });
@@ -457,8 +529,14 @@ export function QuranVideoRecitationView() {
     };
   }, [transitionToVerse]);
 
-  const currentSurahCachedAyahs = cachedVideoCounts[surahNumber] ?? 0;
-  const currentSurahOfflineComplete = currentSurahCachedAyahs >= surah.ayahs && surah.ayahs > 0;
+  const currentSurahCachedAyahs = isSyncedSurahMode
+    ? syncedSurahCached
+      ? surah.ayahs
+      : 0
+    : cachedVideoCounts[surahNumber] ?? 0;
+  const currentSurahOfflineComplete = isSyncedSurahMode
+    ? syncedSurahCached
+    : currentSurahCachedAyahs >= surah.ayahs && surah.ayahs > 0;
   const offlineCompleteSurahCount = useMemo(
     () =>
       SURAHS.filter((s) => (cachedVideoCounts[s.number] ?? 0) >= s.ayahs).length,
@@ -506,17 +584,47 @@ export function QuranVideoRecitationView() {
           deckBlobRef.current[idx] = blobUrl;
           targetEl.src = blobUrl;
         } else {
+          // Stream directly without a duplicate background fetch to reduce online data consumption
           targetEl.src = url;
-          // Opportunistically cache every verse played while online so it works offline later
-          cacheUrlSilently(QURAN_VIDEO_AYAH_CACHE, url);
         }
-        targetEl.preload = 'auto';
+        targetEl.preload = 'none';
         targetEl.playbackRate = speedRef.current;
         targetEl.volume = mutedRef.current ? 0 : volumeRef.current;
         targetEl.muted = mutedRef.current;
         targetEl.load();
       })
       .catch(() => undefined);
+  }, []);
+
+  const loadSyncedSurahUrl = useCallback(async (targetReciter: VideoReciter, sNum: number): Promise<HTMLAudioElement | null> => {
+    const el = syncedAudioRef.current;
+    const url = getSyncedSurahAudioUrl(targetReciter, sNum);
+    if (!el || !url) return null;
+    if (syncedSrcRef.current === url && el.src) return el;
+
+    syncedSrcRef.current = url;
+    const token = ++syncedLoadTokenRef.current;
+    const blobUrl = await getCachedBlobUrl(QURAN_AUDIO_CACHE, url);
+    if (syncedLoadTokenRef.current !== token) {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      return null;
+    }
+    if (syncedBlobRef.current) {
+      URL.revokeObjectURL(syncedBlobRef.current);
+      syncedBlobRef.current = null;
+    }
+    if (blobUrl) {
+      syncedBlobRef.current = blobUrl;
+      el.src = blobUrl;
+    } else {
+      el.src = url;
+    }
+    el.preload = 'none';
+    el.playbackRate = speedRef.current;
+    el.volume = mutedRef.current ? 0 : volumeRef.current;
+    el.muted = mutedRef.current;
+    el.load();
+    return el;
   }, []);
 
   const preloadNextFor = useCallback(
@@ -550,9 +658,26 @@ export function QuranVideoRecitationView() {
       surahDone: 0,
       surahTotal: 1,
       ayahDone: 0,
-      ayahTotal: surah.ayahs,
+      ayahTotal: isSyncedSurahMode ? 1 : surah.ayahs,
       label: `Surah ${surah.name}`,
     });
+    if (isSyncedSurahMode && reciter.mp3quranReadId) {
+      const url = getSyncedSurahAudioUrl(reciter, surahNumber);
+      const [ok] = await Promise.all([
+        cacheUrl(QURAN_AUDIO_CACHE, url, controller.signal),
+        fetchMp3QuranAyahTimings(reciter.mp3quranReadId, surahNumber, controller.signal),
+        fetchSurahWithTranslations(surahNumber, { signal: controller.signal }).catch(() => null),
+      ]);
+      videoDlAbortRef.current = null;
+      setVideoDlProgress(null);
+      await refreshCachedVideo();
+      showToast(
+        ok
+          ? `Surah ${surah.name} (${reciter.name}) saved offline`
+          : `Could not save Surah ${surah.name} offline — check connection`
+      );
+      return;
+    }
     const res = await downloadVideoSurahOffline(
       reciter.folder,
       surahNumber,
@@ -577,7 +702,7 @@ export function QuranVideoRecitationView() {
         `Surah ${surah.name} saved offline (${res.cached}/${res.total} verses${res.textReady ? ' + text' : ''})`
       );
     }
-  }, [reciter.folder, refreshCachedVideo, showToast, surah.ayahs, surah.name, surahNumber, videoDlProgress]);
+  }, [isSyncedSurahMode, reciter, refreshCachedVideo, showToast, surah.ayahs, surah.name, surahNumber, videoDlProgress]);
 
   const handleDownloadShortSurahsVideo = useCallback(async () => {
     if (videoDlProgress) return;
@@ -619,10 +744,14 @@ export function QuranVideoRecitationView() {
   }, [reciter.folder, refreshCachedVideo, showToast, videoDlProgress]);
 
   const handleRemoveCurrentSurahOffline = useCallback(async () => {
-    await deleteVideoSurahOffline(reciter.folder, surahNumber, surah.ayahs);
+    if (isSyncedSurahMode) {
+      await deleteCachedUrl(QURAN_AUDIO_CACHE, getSyncedSurahAudioUrl(reciter, surahNumber));
+    } else {
+      await deleteVideoSurahOffline(reciter.folder, surahNumber, surah.ayahs);
+    }
     await refreshCachedVideo();
     showToast(`Removed offline video audio for Surah ${surah.name}`);
-  }, [reciter.folder, refreshCachedVideo, showToast, surah.ayahs, surah.name, surahNumber]);
+  }, [isSyncedSurahMode, reciter, refreshCachedVideo, showToast, surah.ayahs, surah.name, surahNumber]);
 
   const currentVerse = verses[activeIdx] ?? null;
 
@@ -684,7 +813,7 @@ export function QuranVideoRecitationView() {
       engine.setRepeatMode(repeatMode);
       engine.setFolder(reciter.folder);
     }
-    [deckARef.current, deckBRef.current].forEach((el) => {
+    [deckARef.current, deckBRef.current, syncedAudioRef.current].forEach((el) => {
       if (!el) return;
       el.playbackRate = speed;
       el.volume = muted ? 0 : volume;
@@ -780,14 +909,52 @@ export function QuranVideoRecitationView() {
     }
   }, [loadDeckUrl, preloadNextFor, reciter.folder]);
 
-  // High-precision 60fps RAF loop synchronized to Web Audio hardware clock (or fallback HTML <audio>)
+  // High-precision 60fps RAF loop synchronized to Web Audio clock, MP3Quran synced Surah stream, or fallback HTML <audio>
   useEffect(() => {
     if (!playing) {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       return;
     }
     const tick = () => {
-      if (usingWebAudioRef.current && gaplessEngineRef.current) {
+      if (isSyncedSurahMode) {
+        const el = syncedAudioRef.current;
+        if (el) {
+          const curSec = el.currentTime;
+          const curMs = curSec * 1000;
+          const segs = syncedSegmentsRef.current;
+          if (segs.length > 0) {
+            const segIdx = findSegmentIndexAtMs(segs, curMs);
+            if (segIdx >= 0) {
+              const seg = segs[segIdx];
+              const targetIdx = Math.max(0, Math.min(versesRef.current.length - 1, seg.ayah - 1));
+              if (repeatModeRef.current === 'one' && curMs >= seg.end_time - 60 && activeIdxRef.current === targetIdx) {
+                el.currentTime = seg.start_time / 1000;
+              } else if (
+                repeatModeRef.current !== 'one' &&
+                targetIdx !== activeIdxRef.current &&
+                versesRef.current.length > 0
+              ) {
+                transitionToVerse(
+                  surahNumRef.current,
+                  targetIdx,
+                  targetIdx > activeIdxRef.current ? 'next' : 'prev'
+                );
+              }
+              const activeSeg =
+                segs[Math.min(segs.length - 1, activeIdxRef.current)] ?? seg;
+              const segDur = Math.max(0.25, (activeSeg.end_time - activeSeg.start_time) / 1000);
+              const segElapsed = Math.max(0, Math.min(segDur, (curMs - activeSeg.start_time) / 1000));
+              setProgress(segElapsed);
+              setDuration(segDur);
+              setSmoothRatio(Math.min(1, Math.max(0, segElapsed / segDur)));
+            }
+          } else if (el.duration > 0 && Number.isFinite(el.duration)) {
+            setProgress(curSec);
+            setDuration(el.duration);
+            setSmoothRatio(Math.min(1, Math.max(0, curSec / el.duration)));
+          }
+        }
+      } else if (usingWebAudioRef.current && gaplessEngineRef.current) {
         const snap = gaplessEngineRef.current.tick();
         if (snap) {
           setProgress(snap.elapsed);
@@ -815,19 +982,14 @@ export function QuranVideoRecitationView() {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [playing, triggerGaplessAdvance]);
+  }, [isSyncedSurahMode, playing, transitionToVerse, triggerGaplessAdvance]);
 
-  // Pre-decode current & upcoming verses silently so first play & transitions are instantaneous
+  // Only pre-buffer the upcoming verse while actively playing to minimize idle online data usage
   useEffect(() => {
-    if (!currentVerse) return;
+    if (!playing || isSyncedSurahMode || !currentVerse) return;
     const engine = gaplessEngineRef.current;
     if (engine) {
       engine.setFolder(reciter.folder);
-      engine.prefetch({
-        surah: surahNumber,
-        ayahIndex: activeIdx,
-        ayahNumber: currentVerse.numberInSurah,
-      });
       if (activeIdx + 1 < verses.length) {
         engine.prefetch({
           surah: surahNumber,
@@ -836,14 +998,8 @@ export function QuranVideoRecitationView() {
         });
       }
     }
-    const url = getAyahAudioUrl(reciter.folder, surahNumber, currentVerse.numberInSurah);
-    const activeEl = getActiveDeck();
-    if (activeEl && deckSrcRef.current[activeDeckRef.current] !== url && !usingWebAudioRef.current) {
-      void loadDeckUrl(activeDeckRef.current, url);
-    }
-    preloadNextFor(surahNumber, activeIdx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reciter.folder, verses.length > 0]);
+  }, [playing, isSyncedSurahMode, reciter.folder, activeIdx, surahNumber]);
 
   // Single-verse slide view keeps the active verse centered automatically (no multi-verse scroll list needed)
 
@@ -864,6 +1020,17 @@ export function QuranVideoRecitationView() {
   const seekToRatio = useCallback((ratio: number) => {
     const clamped = Math.max(0, Math.min(0.99, ratio));
     setSmoothRatio(clamped);
+    if (isSyncedSurahMode) {
+      const el = syncedAudioRef.current;
+      const seg = syncedSegmentsRef.current[activeIdxRef.current];
+      if (el && seg) {
+        const segDur = Math.max(0.25, (seg.end_time - seg.start_time) / 1000);
+        el.currentTime = seg.start_time / 1000 + clamped * segDur;
+      } else if (el && el.duration > 0 && Number.isFinite(el.duration)) {
+        el.currentTime = clamped * el.duration;
+      }
+      return;
+    }
     if (usingWebAudioRef.current && gaplessEngineRef.current) {
       gaplessEngineRef.current.seekRatio(clamped);
       return;
@@ -872,7 +1039,7 @@ export function QuranVideoRecitationView() {
     if (el && duration > 0) {
       el.currentTime = clamped * duration;
     }
-  }, [duration]);
+  }, [duration, isSyncedSurahMode]);
 
   const jumpToVerse = useCallback(
     async (targetIdx: number, autoPlay?: boolean) => {
@@ -891,6 +1058,32 @@ export function QuranVideoRecitationView() {
       // Pause fallback decks when jumping
       deckARef.current?.pause();
       deckBRef.current?.pause();
+
+      if (isSyncedSurahMode && reciter.mp3quranReadId) {
+        gaplessEngineRef.current?.pause();
+        const el = await loadSyncedSurahUrl(reciter, surahNumber);
+        let segs = syncedSegmentsRef.current;
+        if (!segs.length) {
+          segs = await fetchMp3QuranAyahTimings(reciter.mp3quranReadId, surahNumber);
+          syncedSegmentsRef.current = segs;
+        }
+        const seg = segs.find((s) => s.ayah === verse.numberInSurah) ?? segs[clamped];
+        if (el && seg) {
+          el.currentTime = seg.start_time / 1000;
+        }
+        if (shouldPlay && el) {
+          setBuffering(true);
+          try {
+            await el.play();
+            setPlaying(true);
+          } catch {
+            setPlaying(false);
+          } finally {
+            setBuffering(false);
+          }
+        }
+        return;
+      }
 
       if (shouldPlay) {
         setBuffering(true);
@@ -931,14 +1124,9 @@ export function QuranVideoRecitationView() {
         preloadNextFor(surahNumber, clamped);
       } else {
         gaplessEngineRef.current?.pause();
-        gaplessEngineRef.current?.prefetch({
-          surah: surahNumber,
-          ayahIndex: clamped,
-          ayahNumber: verse.numberInSurah,
-        });
       }
     },
-    [loadDeckUrl, preloadNextFor, reciter.folder, surahNumber, transitionToVerse]
+    [isSyncedSurahMode, loadDeckUrl, loadSyncedSurahUrl, preloadNextFor, reciter, surahNumber, transitionToVerse]
   );
 
   const togglePlay = useCallback(async () => {
@@ -947,7 +1135,40 @@ export function QuranVideoRecitationView() {
       gaplessEngineRef.current?.pause();
       deckARef.current?.pause();
       deckBRef.current?.pause();
+      syncedAudioRef.current?.pause();
       setPlaying(false);
+      return;
+    }
+
+    if (isSyncedSurahMode && reciter.mp3quranReadId) {
+      gaplessEngineRef.current?.pause();
+      deckARef.current?.pause();
+      deckBRef.current?.pause();
+      setBuffering(true);
+      try {
+        const el = await loadSyncedSurahUrl(reciter, surahNumber);
+        if (!el) throw new Error('Audio unavailable');
+        let segs = syncedSegmentsRef.current;
+        if (!segs.length) {
+          segs = await fetchMp3QuranAyahTimings(reciter.mp3quranReadId, surahNumber);
+          syncedSegmentsRef.current = segs;
+        }
+        const seg = segs.find((s) => s.ayah === currentVerse.numberInSurah) ?? segs[activeIdx];
+        if (seg && (el.currentTime * 1000 < seg.start_time - 250 || el.currentTime * 1000 > seg.end_time + 250)) {
+          el.currentTime = seg.start_time / 1000;
+        }
+        await el.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+        showToast(
+          !navigator.onLine
+            ? 'Offline — save this Surah in Settings while online to play offline.'
+            : 'Could not stream Ra\'ad Al-Kurdi — check connection and try again.'
+        );
+      } finally {
+        setBuffering(false);
+      }
       return;
     }
 
@@ -993,19 +1214,38 @@ export function QuranVideoRecitationView() {
     } finally {
       setBuffering(false);
     }
-  }, [activeIdx, currentVerse, loadDeckUrl, playing, preloadNextFor, reciter.folder, showToast, smoothRatio, surahNumber]);
+  }, [activeIdx, currentVerse, isSyncedSurahMode, loadDeckUrl, loadSyncedSurahUrl, playing, preloadNextFor, reciter, showToast, smoothRatio, surahNumber]);
 
   const handleSurahChange = (nextSurah: number) => {
     const keepPlaying = playingRef.current;
     gaplessEngineRef.current?.pause();
     deckARef.current?.pause();
     deckBRef.current?.pause();
+    syncedAudioRef.current?.pause();
     deckSrcRef.current = ['', ''];
+    syncedSrcRef.current = '';
+    syncedSegmentsRef.current = reciter.mp3quranReadId
+      ? getCachedMp3QuranAyahTimings(reciter.mp3quranReadId, nextSurah) ?? []
+      : [];
     transitionToVerse(nextSurah, 0, 'next');
     setSmoothRatio(0);
     setProgress(0);
     setDuration(0);
     if (keepPlaying) {
+      if (isSyncedSurahMode && reciter.mp3quranReadId) {
+        const readId = reciter.mp3quranReadId;
+        void Promise.all([
+          loadSyncedSurahUrl(reciter, nextSurah),
+          fetchMp3QuranAyahTimings(readId, nextSurah),
+        ]).then(([el, segs]) => {
+          syncedSegmentsRef.current = segs;
+          if (el) {
+            el.currentTime = 0;
+            el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+          }
+        });
+        return;
+      }
       const engine = gaplessEngineRef.current;
       if (engine) {
         engine.setFolder(reciter.folder);
@@ -1087,10 +1327,10 @@ export function QuranVideoRecitationView() {
 
   return (
     <div className="h-[100dvh] w-full overflow-hidden">
-      {/* Dual-buffer A/B Audio Decks for TRUE zero-gap continuous playback */}
+      {/* Dual-buffer A/B Audio Decks for TRUE zero-gap continuous playback (preload=none to save data) */}
       <audio
         ref={deckARef}
-        preload="auto"
+        preload="none"
         onPlaying={() => {
           if (activeDeckRef.current === 0) {
             setPlaying(true);
@@ -1110,7 +1350,7 @@ export function QuranVideoRecitationView() {
       />
       <audio
         ref={deckBRef}
-        preload="auto"
+        preload="none"
         onPlaying={() => {
           if (activeDeckRef.current === 1) {
             setPlaying(true);
@@ -1125,6 +1365,35 @@ export function QuranVideoRecitationView() {
             setBuffering(false);
             setPlaying(false);
           }
+        }}
+      />
+      {/* Ayah-synced full-Surah audio stream (used for Ra'ad Al-Kurdi via MP3Quran timings) */}
+      <audio
+        ref={syncedAudioRef}
+        preload="none"
+        onPlaying={() => {
+          setPlaying(true);
+          setBuffering(false);
+        }}
+        onEnded={() => {
+          const curSurah = surahNumRef.current;
+          if (repeatModeRef.current === 'one' && syncedAudioRef.current) {
+            const seg = syncedSegmentsRef.current[activeIdxRef.current];
+            syncedAudioRef.current.currentTime = seg ? seg.start_time / 1000 : 0;
+            syncedAudioRef.current.play().catch(() => setPlaying(false));
+            return;
+          }
+          if (repeatModeRef.current === 'all' || (repeatModeRef.current === 'off' && curSurah < 114)) {
+            const nextS = curSurah < 114 ? curSurah + 1 : 1;
+            handleSurahChange(nextS);
+          } else {
+            setPlaying(false);
+          }
+        }}
+        onError={() => {
+          setBuffering(false);
+          setPlaying(false);
+          showToast('Could not stream recitation — check connection or save offline in Settings.');
         }}
       />
 
@@ -1534,8 +1803,35 @@ export function QuranVideoRecitationView() {
               const nextId = e.target.value;
               const nextReciter = VERSE_RECITERS.find((r) => r.id === nextId) ?? VERSE_RECITERS[0];
               const keepPlaying = playingRef.current;
+              gaplessEngineRef.current?.pause();
+              deckARef.current?.pause();
+              deckBRef.current?.pause();
+              syncedAudioRef.current?.pause();
               deckSrcRef.current = ['', ''];
+              syncedSrcRef.current = '';
               setReciterId(nextId);
+              if (nextReciter.surahAudioBase && nextReciter.mp3quranReadId) {
+                const readId = nextReciter.mp3quranReadId;
+                syncedSegmentsRef.current = getCachedMp3QuranAyahTimings(readId, surahNumber) ?? [];
+                if (keepPlaying) {
+                  setBuffering(true);
+                  void Promise.all([
+                    loadSyncedSurahUrl(nextReciter, surahNumber),
+                    fetchMp3QuranAyahTimings(readId, surahNumber),
+                  ])
+                    .then(([el, segs]) => {
+                      syncedSegmentsRef.current = segs;
+                      const seg = segs[activeIdxRef.current];
+                      if (el) {
+                        el.currentTime = seg ? seg.start_time / 1000 : 0;
+                        return el.play().then(() => setPlaying(true));
+                      }
+                    })
+                    .catch(() => setPlaying(false))
+                    .finally(() => setBuffering(false));
+                }
+                return;
+              }
               gaplessEngineRef.current?.setFolder(nextReciter.folder);
               if (keepPlaying && currentVerse) {
                 void gaplessEngineRef.current?.playVerse(
@@ -1776,14 +2072,16 @@ export function QuranVideoRecitationView() {
                 <CloudDownload className="w-3.5 h-3.5" /> Save Surah {surah.number} Offline
               </button>
             )}
-            <button
-              type="button"
-              disabled={Boolean(videoDlProgress)}
-              onClick={() => void handleDownloadShortSurahsVideo()}
-              className="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <CloudDownload className="w-3.5 h-3.5" /> Save Short Surahs (1, 78–114)
-            </button>
+            {!isSyncedSurahMode && (
+              <button
+                type="button"
+                disabled={Boolean(videoDlProgress)}
+                onClick={() => void handleDownloadShortSurahsVideo()}
+                className="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <CloudDownload className="w-3.5 h-3.5" /> Save Short Surahs (1, 78–114)
+              </button>
+            )}
           </div>
           {videoDlProgress && (
             <div className="p-2.5 rounded-xl bg-[#020B1A] border border-white/15 space-y-1.5">

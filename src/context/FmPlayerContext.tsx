@@ -799,7 +799,7 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
       <audio
         ref={audioRef}
         playsInline
-        preload="auto"
+        preload="none"
         onTimeUpdate={(e) => {
           if (activeMedia?.kind === 'recording') setProgress(e.currentTarget.currentTime);
         }}

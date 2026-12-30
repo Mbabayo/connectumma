@@ -23,7 +23,6 @@ import {
   Volume1,
   Volume2,
   VolumeX,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { Suspense, useState } from 'react';
@@ -383,22 +382,6 @@ function AppShell() {
               })}
             </nav>
           </header>
-
-          {/* Subtle Non-Intrusive Top Offline Mode Banner */}
-          {!isOnline && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="w-full bg-amber-600/95 backdrop-blur-sm text-white border-b border-amber-500/40 px-3 sm:px-4 py-1.5"
-            >
-              <div className="max-w-7xl mx-auto flex items-center justify-center gap-2 text-[11px] sm:text-xs font-semibold">
-                <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  Offline Mode — Calculators, Library &amp; saved Qur&apos;an media remain available.
-                </span>
-              </div>
-            </div>
-          )}
 
           {/* Live Prayer Notification, Optional Adhan & Daily Azkar Recitation Strip */}
           <PrayerAlertOverlay />

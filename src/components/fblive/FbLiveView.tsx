@@ -186,6 +186,7 @@ export function FbLiveView() {
   useEffect(() => {
     loadConfig();
     const checkPublicLive = async () => {
+      if (document.visibilityState === 'hidden' || !navigator.onLine) return;
       try {
         const resp = await fetch('/api/fb-live/public/live', { cache: 'no-store' });
         if (!resp.ok) return;
@@ -196,7 +197,7 @@ export function FbLiveView() {
       }
     };
     void checkPublicLive();
-    const timer = window.setInterval(() => void checkPublicLive(), 8000);
+    const timer = window.setInterval(() => void checkPublicLive(), 30000);
     return () => window.clearInterval(timer);
   }, [loadConfig]);
 

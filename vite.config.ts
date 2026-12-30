@@ -72,12 +72,26 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /^https:\/\/api\.alquran\.cloud\/v1\/.*/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'CacheFirst',
               options: {
                 cacheName: 'uc-quran-api-cache',
                 expiration: {
-                  maxEntries: 160,
-                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                  maxEntries: 200,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/www\.mp3quran\.net\/api\/v3\/ayat_timing.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'uc-quran-timing-cache',
+                expiration: {
+                  maxEntries: 200,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

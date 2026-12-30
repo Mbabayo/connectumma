@@ -35,7 +35,6 @@ import {
   type SleepTimerMode,
 } from '../data/audioCatalog';
 import {
-  cacheUrlSilently,
   deleteCachedUrl,
   deleteReciterSurahAudio,
   downloadAudioWithProgress,
@@ -861,9 +860,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
             setHasActivated(true);
             setMiniBarVisible(true);
             recordTrackPlayed(currentTrack);
-            if (!localBlobUrl && !ayahPlaybackActive) {
-              cacheUrlSilently(QURAN_AUDIO_CACHE, activeAudioUrl);
-            }
           })
           .catch(() => {
             setPlaying(false);
@@ -1026,9 +1022,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         setHasActivated(true);
         setMiniBarVisible(true);
         recordTrackPlayed(currentTrack);
-        if (!playingFromOffline && !ayahPlaybackActive) {
-          cacheUrlSilently(QURAN_AUDIO_CACHE, activeAudioUrl);
-        }
       } catch {
         setBuffering(false);
         showToast(

@@ -145,12 +145,11 @@ export async function fetchMushafPage(
 }
 
 export function prefetchAdjacentMushafPages(pageNumber: number): void {
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { connection?: { saveData?: boolean } }) : undefined;
+  if (nav?.connection?.saveData) return;
+  if (nav && nav.onLine === false) return;
   const next = pageNumber + 1;
-  const prev = pageNumber - 1;
   if (next <= TOTAL_MUSHAF_PAGES && !pageCache.has(next)) {
     void fetchMushafPage(next);
-  }
-  if (prev >= 1 && !pageCache.has(prev)) {
-    void fetchMushafPage(prev);
   }
 }
