@@ -16,7 +16,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        injectRegister: 'auto',
+        injectRegister: false,
         filename: 'sw.js',
         manifest: false,
         includeAssets: [

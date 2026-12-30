@@ -1,23 +1,54 @@
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
 const RELOAD_GUARD_KEY = 'uc_chunk_reload_at';
+const SW_RELOAD_GUARD_KEY = 'uc_sw_reload_at';
 const RELOAD_COOLDOWN_MS = 15_000;
 
-// Register the offline-capable service worker so installed/mobile apps open without internet
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  try {
-    registerSW({
-      immediate: true,
-      onRegisterError() {
+// Register the offline-capable service worker with updateViaCache: 'none' so
+// GitHub Pages / static host updates are detected immediately instead of
+// serving a stale cached app shell after a new deployment.
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloadingForSwUpdate = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloadingForSwUpdate) return;
+    try {
+      const lastSwReload = Number(sessionStorage.getItem(SW_RELOAD_GUARD_KEY) || '0');
+      if (Date.now() - lastSwReload <= RELOAD_COOLDOWN_MS) return;
+      sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
+    } catch {
+      // ignore storage restrictions
+    }
+    reloadingForSwUpdate = true;
+    window.location.reload();
+  });
+
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then((registration) => {
+        const checkForUpdate = () => {
+          if (navigator.onLine) {
+            registration.update().catch(() => {});
+          }
+        };
+
+        checkForUpdate();
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkForUpdate();
+        });
+        window.addEventListener('focus', checkForUpdate);
+        window.addEventListener('online', checkForUpdate);
+        window.setInterval(checkForUpdate, 5 * 60 * 1000);
+      })
+      .catch(() => {
         // Ignore registration errors in restricted preview frames
-      },
-    });
-  } catch {
-    // Ignore unsupported environments
-  }
+      });
+  });
 }
 
 function showBootFallback(message: string) {
