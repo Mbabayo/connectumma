@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  BellRing,
   ChevronDown,
   Clock,
   Download,
@@ -8,6 +9,7 @@ import {
   ListMusic,
   Loader2,
   Pause,
+  Pin,
   Play,
   Repeat,
   Repeat1,
@@ -75,6 +77,8 @@ export function AudioFullScreenPlayer() {
     toggleFavoriteTrack,
     queue,
     audioUrl,
+    notificationPinned,
+    toggleNotificationPin,
   } = useAudioPlayer();
 
   const [panel, setPanel] = useState<'none' | 'speed' | 'sleep'>('none');
@@ -133,14 +137,31 @@ export function AudioFullScreenPlayer() {
             </p>
             <p className="text-xs text-slate-300 truncate">{currentTrack.category}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleShare()}
-            aria-label="Share audio"
-            className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center cursor-pointer"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void toggleNotificationPin()}
+              aria-label={notificationPinned ? 'Unpin player from notification bar' : 'Pin player to notification bar'}
+              aria-pressed={notificationPinned}
+              title={notificationPinned ? 'Pinned in notification bar (tap to unpin)' : 'Pin background play controls to phone notification bar'}
+              className={`h-10 px-3 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                notificationPinned
+                  ? 'bg-[#FACC15] text-[#051226]'
+                  : 'bg-white/10 hover:bg-white/15 text-white'
+              }`}
+            >
+              {notificationPinned ? <BellRing className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+              <span className="hidden sm:inline">{notificationPinned ? 'Pinned' : 'Pin Bar'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              aria-label="Share audio"
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          </div>
         </header>
 
         {/* Body */}
@@ -533,7 +554,11 @@ export function AudioFullScreenPlayer() {
             <div className="relative z-10 text-xs text-slate-200">
               <span className="font-bold text-white">{currentTrack.speaker}</span>
               <span className="mx-2 text-[#FACC15]">·</span>
-              <span>Lock-screen Media Session active</span>
+              <span>
+                {notificationPinned
+                  ? 'Pinned in phone notification bar'
+                  : 'Background play & lock-screen controls active'}
+              </span>
             </div>
             {currentTrack.allowDownload !== false && (
               <a

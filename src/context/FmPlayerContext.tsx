@@ -21,6 +21,7 @@ import {
   type ListenerConnection,
 } from '../lib/fmBroadcastEngine';
 import { resolveRecordingPlayableUrl, downloadRecordingToDevice } from '../lib/fmStorage';
+import { resolveMediaArtworkUrls } from '../lib/backgroundAudioNotification';
 import type {
   FmBroadcast,
   FmFollower,
@@ -698,6 +699,7 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
     const result = await showRadioShortcutNotification({
       title: copy.title,
       body: copy.body,
+      playing,
       onClick: () => setRoute('live-fm'),
     });
     if (result.ok) {
@@ -707,7 +709,7 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
     } else {
       showToast(result.error || 'Could not show notification shortcut right now.');
     }
-  }, [shortcutPinned, buildShortcutCopy, setRoute, showToast]);
+  }, [shortcutPinned, buildShortcutCopy, playing, setRoute, showToast]);
 
   // Keep pinned notification bar shortcut updated in place while enabled
   useEffect(() => {
@@ -717,9 +719,36 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
     void showRadioShortcutNotification({
       title: copy.title,
       body: copy.body,
+      playing,
       onClick: () => setRoute('live-fm'),
     });
-  }, [shortcutPinned, buildShortcutCopy, setRoute]);
+  }, [shortcutPinned, buildShortcutCopy, playing, setRoute]);
+
+  // Handle inline notification bar button taps from uc-notif-sw.js
+  const fmActionHandlersRef = useRef({ togglePlayPause, stopAndClose, setRoute, seekBy });
+  useEffect(() => {
+    fmActionHandlersRef.current = { togglePlayPause, stopAndClose, setRoute, seekBy };
+  }, [togglePlayPause, stopAndClose, setRoute, seekBy]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; source?: string; action?: string } | null;
+      if (!msg || msg.type !== 'UC_MEDIA_ACTION' || msg.source !== 'radio') return;
+      const h = fmActionHandlersRef.current;
+      if (msg.action === 'toggle-radio' || msg.action === 'toggle') {
+        void h.togglePlayPause();
+      } else if (msg.action === 'stop') {
+        void h.stopAndClose();
+      } else if (msg.action === 'open') {
+        h.setRoute('live-fm');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, []);
 
   // MediaSession API for lock-screen & notification bar media controls
   useEffect(() => {
@@ -738,25 +767,30 @@ export function FmPlayerProvider({ children }: { children: React.ReactNode }) {
         title,
         artist,
         album: 'UMMAH CONNECT LIVE FM',
-        artwork: [
-          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-        ],
+        artwork: resolveMediaArtworkUrls(),
       });
       navigator.mediaSession.setActionHandler('play', () => {
-        void togglePlayPause();
+        void fmActionHandlersRef.current.togglePlayPause();
       });
       navigator.mediaSession.setActionHandler('pause', () => {
-        void togglePlayPause();
+        void fmActionHandlersRef.current.togglePlayPause();
       });
       navigator.mediaSession.setActionHandler('stop', () => {
-        void stopAndClose();
+        void fmActionHandlersRef.current.stopAndClose();
       });
+      if (activeMedia.kind === 'recording') {
+        navigator.mediaSession.setActionHandler('seekbackward', () =>
+          fmActionHandlersRef.current.seekBy(-15)
+        );
+        navigator.mediaSession.setActionHandler('seekforward', () =>
+          fmActionHandlersRef.current.seekBy(15)
+        );
+      }
       navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
     } catch {
       // ignore unsupported MediaSession
     }
-  }, [activeMedia, playing, togglePlayPause, stopAndClose]);
+  }, [activeMedia, playing]);
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
 

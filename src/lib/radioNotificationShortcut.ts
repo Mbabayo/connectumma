@@ -11,6 +11,7 @@ const SHORTCUT_PREF_KEY = 'uc_live_radio_notif_pinned_v1';
 export interface RadioShortcutOptions {
   title: string;
   body: string;
+  playing?: boolean;
   onClick?: () => void;
 }
 
@@ -78,14 +79,18 @@ export async function showRadioShortcutNotification(opts: RadioShortcutOptions):
     return { ok: false, error: 'Allow notifications in your phone browser settings first.' };
   }
 
+  const iconUrl =
+    typeof window !== 'undefined'
+      ? new URL('./pwa-192x192.png', window.location.href).href
+      : '/pwa-192x192.png';
   const baseOptions: NotificationOptions = {
     body: opts.body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    icon: iconUrl,
+    badge: iconUrl,
     tag: SHORTCUT_TAG,
     requireInteraction: true,
     silent: true,
-    data: { route: 'live-fm', url: '/?route=live-fm' },
+    data: { route: 'live-fm', url: './?route=live-fm', source: 'radio', pinned: true },
   };
 
   try {
@@ -94,7 +99,11 @@ export async function showRadioShortcutNotification(opts: RadioShortcutOptions):
       try {
         await reg.showNotification(opts.title, {
           ...baseOptions,
-          actions: [{ action: 'open-radio', title: 'Open Live Radio' }],
+          renotify: false,
+          actions: [
+            { action: 'toggle-radio', title: opts.playing ? '⏸ Pause' : '▶ Play' },
+            { action: 'open-radio', title: 'Open Radio' },
+          ],
         } as NotificationOptions);
       } catch {
         // Retry without actions for browsers that reject action buttons

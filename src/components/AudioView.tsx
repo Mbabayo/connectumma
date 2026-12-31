@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BellRing,
   BookOpen,
   Check,
   CheckCircle2,
@@ -28,6 +29,7 @@ import {
   Maximize2,
   Pause,
   Pencil,
+  Pin,
   Play,
   Plus,
   Repeat,
@@ -196,6 +198,8 @@ export function AudioView() {
     resumeTrackDownload,
     cancelTrackDownload,
     removeTrackOffline,
+    notificationPinned,
+    toggleNotificationPin,
   } = useAudioPlayer();
 
   // Top navigation & drawer states
@@ -539,6 +543,31 @@ export function AudioView() {
         >
           <Maximize2 className="w-3.5 h-3.5 text-[#FACC15]" />
           <span>Cinema Player</span>
+        </button>
+      </div>
+
+      {/* Background Play & Phone Notification Bar Pin */}
+      <div className="rounded-2xl bg-[#020B1A]/75 border border-white/10 p-3.5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-extrabold text-[#FACC15] flex items-center gap-1.5">
+            {notificationPinned ? <BellRing className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            <span>Notification Bar Player</span>
+          </div>
+          <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+            Keep background play controls pinned in your phone notification bar and lock screen.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void toggleNotificationPin()}
+          aria-pressed={notificationPinned}
+          className={`px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            notificationPinned
+              ? 'bg-[#FACC15] text-[#051226]'
+              : 'bg-[#0B5D3B] hover:bg-[#0E7449] text-white border border-[#22C55E]/40'
+          }`}
+        >
+          {notificationPinned ? 'Pinned' : 'Pin Bar'}
         </button>
       </div>
 

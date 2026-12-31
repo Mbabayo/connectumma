@@ -47,6 +47,14 @@ import {
   getVideoAyahAudioUrl,
   QURAN_AUDIO_CACHE,
 } from '../lib/offlineMedia';
+import {
+  clearAudioPinnedNotification,
+  getAudioPinnedPref,
+  requestAudioNotificationPermission,
+  resolveMediaArtworkUrls,
+  setAudioPinnedPref,
+  showAudioPinnedNotification,
+} from '../lib/backgroundAudioNotification';
 import { db } from '../lib/firebase';
 import { useApp } from './AppContext';
 
@@ -265,6 +273,10 @@ interface AudioPlayerContextValue {
   cancelTrackDownload: (trackId: string) => void;
   removeTrackOffline: (track: AudioTrack) => Promise<void>;
   refreshCachedSurahs: () => Promise<void>;
+
+  // Background Play & Notification Bar Pin
+  notificationPinned: boolean;
+  toggleNotificationPin: () => Promise<void>;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
@@ -335,10 +347,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [sleepMinutes, setSleepMinutesState] = useState(0);
   const [sleepRemainingSeconds, setSleepRemainingSeconds] = useState(0);
 
-  // UI visibility
+  // UI visibility & Notification Bar Pin
   const [hasActivated, setHasActivated] = useState(false);
   const [miniBarVisible, setMiniBarVisible] = useState(false);
   const [fullScreenOpen, setFullScreenOpen] = useState(false);
+  const [notificationPinned, setNotificationPinned] = useState<boolean>(() =>
+    getAudioPinnedPref()
+  );
 
   // Library / History / Queue
   const [queue, setQueue] = useState<AudioTrack[]>(() =>
@@ -1598,63 +1613,196 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     batchAbortRef.current?.abort();
   }, []);
 
-  // OS / lock-screen / headset controls via Media Session API
+  const lastMediaPosSyncRef = useRef<number>(-1);
+  const mediaHandlersRef = useRef({
+    togglePlay,
+    prevSurah,
+    nextSurah,
+    seek,
+    seekBy,
+    dismissMiniPlayer,
+    setFullScreenOpen,
+  });
+  useEffect(() => {
+    mediaHandlersRef.current = {
+      togglePlay,
+      prevSurah,
+      nextSurah,
+      seek,
+      seekBy,
+      dismissMiniPlayer,
+      setFullScreenOpen,
+    };
+  }, [togglePlay, prevSurah, nextSurah, seek, seekBy, dismissMiniPlayer, setFullScreenOpen]);
+
+  // Pin / Unpin persistent background player in the phone notification bar
+  const buildPinnedCopy = useCallback(() => {
+    const title = ayahPlaybackActive
+      ? `${currentTrack.title} · Ayah ${selectedAyah}`
+      : currentTrack.title;
+    const statusLabel = playing ? 'Playing' : hasActivated ? 'Paused' : 'Ready';
+    return {
+      title: `${playing ? '▶ ' : ''}${title}`,
+      body: `${currentTrack.speaker} · ${statusLabel} • UMMAH CONNECT`,
+    };
+  }, [ayahPlaybackActive, currentTrack, hasActivated, playing, selectedAyah]);
+
+  const toggleNotificationPin = useCallback(async () => {
+    if (notificationPinned) {
+      await clearAudioPinnedNotification();
+      setAudioPinnedPref(false);
+      setNotificationPinned(false);
+      showToast('Removed player from phone notification bar.');
+      return;
+    }
+
+    const perm = await requestAudioNotificationPermission();
+    if (perm === 'unsupported') {
+      showToast('Notifications are not supported in this browser.');
+      return;
+    }
+    if (perm !== 'granted') {
+      showToast('Allow notifications in browser settings to pin background player controls.');
+      return;
+    }
+
+    const copy = buildPinnedCopy();
+    const res = await showAudioPinnedNotification({
+      title: copy.title,
+      body: copy.body,
+      playing,
+      route: 'audio',
+    });
+    if (res.ok) {
+      setAudioPinnedPref(true);
+      setNotificationPinned(true);
+      showToast('Player pinned to your phone notification bar.');
+    } else {
+      showToast(res.error || 'Could not pin player to notification bar.');
+    }
+  }, [buildPinnedCopy, notificationPinned, playing, showToast]);
+
+  // Keep pinned notification bar updated cleanly as track or play state changes
+  useEffect(() => {
+    if (!notificationPinned) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const copy = buildPinnedCopy();
+    void showAudioPinnedNotification({
+      title: copy.title,
+      body: copy.body,
+      playing,
+      route: 'audio',
+    });
+  }, [buildPinnedCopy, notificationPinned, playing]);
+
+  // Listen for notification bar action button taps relayed by uc-notif-sw.js
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; source?: string; action?: string } | null;
+      if (!msg || msg.type !== 'UC_MEDIA_ACTION' || msg.source !== 'audio') return;
+      const h = mediaHandlersRef.current;
+      switch (msg.action) {
+        case 'prev':
+          h.prevSurah();
+          break;
+        case 'toggle':
+          void h.togglePlay();
+          break;
+        case 'next':
+          h.nextSurah();
+          break;
+        case 'stop':
+          h.dismissMiniPlayer();
+          break;
+        case 'open':
+          h.setFullScreenOpen(true);
+          break;
+        default:
+          break;
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, []);
+
+  // OS / lock-screen / headset controls via Media Session API (metadata & handlers)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
-      const artworkUrl = currentTrack.coverUrl || getCategoryCoverUrl(currentTrack.category);
+      const primaryArt = currentTrack.coverUrl || getCategoryCoverUrl(currentTrack.category);
       navigator.mediaSession.metadata = new MediaMetadata({
         title: ayahPlaybackActive
           ? `${currentTrack.title} · Ayah ${selectedAyah}`
           : currentTrack.title,
         artist: currentTrack.speaker,
         album: `UMMAH CONNECT · ${currentTrack.category}`,
-        artwork: artworkUrl
-          ? [{ src: artworkUrl, sizes: '512x512', type: 'image/jpeg' }]
-          : undefined,
+        artwork: resolveMediaArtworkUrls(primaryArt),
       });
       navigator.mediaSession.setActionHandler('play', () => {
-        audioRef.current?.play().then(() => setPlaying(true)).catch(() => null);
+        audioRef.current?.play().then(() => setPlaying(true)).catch(() => {
+          void mediaHandlersRef.current.togglePlay();
+        });
       });
       navigator.mediaSession.setActionHandler('pause', () => {
         audioRef.current?.pause();
         setPlaying(false);
       });
-      navigator.mediaSession.setActionHandler('previoustrack', () => prevSurah());
-      navigator.mediaSession.setActionHandler('nexttrack', () => nextSurah());
-      navigator.mediaSession.setActionHandler('seekbackward', () => seekBy(-10));
-      navigator.mediaSession.setActionHandler('seekforward', () => seekBy(10));
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (typeof details.seekTime === 'number') seek(details.seekTime);
+      navigator.mediaSession.setActionHandler('stop', () => {
+        mediaHandlersRef.current.dismissMiniPlayer();
       });
-      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
-      if (
-        'setPositionState' in navigator.mediaSession &&
-        Number.isFinite(duration) &&
-        duration > 0
-      ) {
-        navigator.mediaSession.setPositionState({
-          duration,
-          playbackRate: speed,
-          position: Math.max(0, Math.min(duration, progress)),
-        });
-      }
+      navigator.mediaSession.setActionHandler('previoustrack', () =>
+        mediaHandlersRef.current.prevSurah()
+      );
+      navigator.mediaSession.setActionHandler('nexttrack', () =>
+        mediaHandlersRef.current.nextSurah()
+      );
+      navigator.mediaSession.setActionHandler('seekbackward', (details) =>
+        mediaHandlersRef.current.seekBy(-(details.seekOffset || 10))
+      );
+      navigator.mediaSession.setActionHandler('seekforward', (details) =>
+        mediaHandlersRef.current.seekBy(details.seekOffset || 10)
+      );
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          mediaHandlersRef.current.seek(details.seekTime);
+        }
+      });
+      navigator.mediaSession.playbackState = playing
+        ? 'playing'
+        : hasActivated
+          ? 'paused'
+          : 'none';
     } catch {
       // Ignore browsers with partial Media Session support
     }
-  }, [
-    ayahPlaybackActive,
-    currentTrack,
-    duration,
-    nextSurah,
-    playing,
-    prevSurah,
-    progress,
-    seek,
-    seekBy,
-    selectedAyah,
-    speed,
-  ]);
+  }, [ayahPlaybackActive, currentTrack, hasActivated, playing, selectedAyah]);
+
+  // Smoothly throttle Media Session lock-screen scrub bar updates (~1s)
+  useEffect(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      !('setPositionState' in navigator.mediaSession)
+    ) {
+      return;
+    }
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const rounded = Math.floor(progress);
+    if (rounded === lastMediaPosSyncRef.current && playing) return;
+    lastMediaPosSyncRef.current = rounded;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: speed,
+        position: Math.max(0, Math.min(duration, progress)),
+      });
+    } catch {
+      // ignore invalid position state
+    }
+  }, [duration, playing, progress, speed]);
 
   const handleTrackEnded = () => {
     // Handle Ayah-level memorisation/revision repeats first
@@ -1860,12 +2008,15 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         cancelTrackDownload,
         removeTrackOffline,
         refreshCachedSurahs,
+        notificationPinned,
+        toggleNotificationPin,
       }}
     >
       {/* Single persistent root <audio> element stays alive across all routes for background playback */}
       <audio
         ref={audioRef}
         src={playbackSrc || undefined}
+        playsInline
         loop={repeatMode === 'one' && !ayahPlaybackActive}
         preload="none"
         onPlay={() => {

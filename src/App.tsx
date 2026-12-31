@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   BookOpen,
   ChevronUp,
   Clapperboard,
@@ -13,6 +14,7 @@ import {
   MessageSquareText,
   Moon,
   Pause,
+  Pin,
   Play,
   Radio,
   Repeat,
@@ -89,6 +91,8 @@ function BackgroundAudioMiniBar() {
     togglePlay,
     nextSurah,
     dismissMiniPlayer,
+    notificationPinned,
+    toggleNotificationPin,
   } = useAudioPlayer();
 
   // Keep mini-player visible whenever audio has been activated and isn't dismissed (avoid overlapping open Live FM bar)
@@ -169,6 +173,21 @@ function BackgroundAudioMiniBar() {
             className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer"
           >
             <SkipForward className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void toggleNotificationPin()}
+            aria-label={notificationPinned ? 'Unpin player from notification bar' : 'Pin player to notification bar'}
+            aria-pressed={notificationPinned}
+            title={notificationPinned ? 'Pinned in notification bar (tap to unpin)' : 'Pin background play controls to phone notification bar'}
+            className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+              notificationPinned
+                ? 'bg-[#FACC15] text-[#051226]'
+                : 'hover:bg-white/15 text-slate-200'
+            }`}
+          >
+            {notificationPinned ? <BellRing className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
           </button>
 
           <button
