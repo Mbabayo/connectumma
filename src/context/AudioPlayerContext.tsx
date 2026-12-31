@@ -897,8 +897,16 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const setReciterId = useCallback(
     (id: string, autoPlay = false) => {
       const nextRec = allReciters.find((r) => r.id === id) ?? RECITERS[0];
+      const nextSurah =
+        nextRec.availableSurahs && nextRec.availableSurahs.length > 0 && !nextRec.availableSurahs.includes(surahNumber)
+          ? nextRec.availableSurahs[0]
+          : surahNumber;
       setReciterIdState(nextRec.id);
-      const nextTrack = buildSurahAudioTrack(nextRec, surahNumber);
+      if (nextSurah !== surahNumber) {
+        setSurahNumberState(nextSurah);
+        setSelectedAyah(1);
+      }
+      const nextTrack = buildSurahAudioTrack(nextRec, nextSurah);
       setAyahPlaybackActive(false);
       setActiveTrack(nextTrack);
       if (autoPlay) {

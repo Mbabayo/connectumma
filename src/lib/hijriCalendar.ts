@@ -315,10 +315,15 @@ function getUmmAlQuraFormatter(): Intl.DateTimeFormat | null {
       month: 'numeric',
       year: 'numeric',
     });
-    // Probe once to ensure environment supports islamic-umalqura
+    // Probe once to ensure environment truly supports islamic-umalqura (reject Gregorian fallback years like 2026)
     const sample = fmt.formatToParts(new Date(Date.UTC(2026, 0, 1, 12, 0, 0)));
-    const hasYear = sample.some((p) => p.type === 'year' && /^\d+$/.test(p.value));
-    cachedFormatter = hasYear ? fmt : null;
+    const yStr = sample.find((p) => p.type === 'year')?.value ?? '';
+    const mStr = sample.find((p) => p.type === 'month')?.value ?? '';
+    const probedYear = parseInt(yStr.replace(/\D/g, ''), 10);
+    const probedMonth = parseInt(mStr.replace(/\D/g, ''), 10);
+    const isValidHijri =
+      probedYear >= 1300 && probedYear <= 1600 && probedMonth >= 1 && probedMonth <= 12;
+    cachedFormatter = isValidHijri ? fmt : null;
   } catch {
     cachedFormatter = null;
   }
@@ -360,11 +365,20 @@ export function solarToHijriNumeric(date: Date): { year: number; month: number; 
     const year = parseInt(yStr.replace(/\D/g, ''), 10);
     const month = parseInt(mStr.replace(/\D/g, ''), 10);
     const day = parseInt(dStr.replace(/\D/g, ''), 10);
-    if (year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= 30) {
+    if (year >= 1300 && year <= 1600 && month >= 1 && month <= 12 && day >= 1 && day <= 30) {
       return { year, month, day };
     }
   }
   return fallbackSolarToHijri(date);
+}
+
+export function getHijriMonthLabel(
+  meta: HijriMonthMeta,
+  lang: 'en' | 'ha' | 'ar' = 'en'
+): string {
+  if (lang === 'ar') return meta.nameAr;
+  if (lang === 'ha') return meta.nameHa;
+  return meta.nameEn;
 }
 
 export function formatHijriKey(year: number, month: number, day: number): string {
@@ -375,10 +389,15 @@ export function formatHijriDateString(
   year: number,
   month: number,
   day: number,
-  includeWeekday?: number
+  includeWeekday?: number,
+  lang: 'en' | 'ha' | 'ar' = 'en'
 ): string {
   const meta = HIJRI_MONTHS[month - 1] ?? HIJRI_MONTHS[0];
-  const base = `${day} ${meta.nameEn} ${year} AH`;
+  if (lang === 'ar') {
+    return formatHijriDateArabic(year, month, day, includeWeekday);
+  }
+  const monthLabel = getHijriMonthLabel(meta, lang);
+  const base = `${day} ${monthLabel} ${year} AH`;
   if (includeWeekday !== undefined) {
     const wd = HIJRI_WEEKDAYS[includeWeekday];
     if (wd) return `${wd.nameEn}, ${base}`;

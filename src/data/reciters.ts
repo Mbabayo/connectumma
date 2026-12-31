@@ -8,6 +8,8 @@ export interface Reciter {
   folder?: string;
   photoUrl?: string;
   verified?: boolean;
+  /** Optional list of Surah numbers available when a reciter archive is a curated collection rather than all 114 Surahs. */
+  availableSurahs?: number[];
   surahUrl: (surahNumber: number) => string;
   sourceLabel: string;
 }
@@ -169,5 +171,17 @@ export const RECITERS: Reciter[] = [
     verified: true,
     surahUrl: (n) => `https://cdn.mp3quran.net/audio/raad-kurdi/r1/${pad3(n)}.mp3`,
     sourceLabel: 'MP3Quran CDN (Official Archive)',
+  },
+  {
+    id: 'afif-taju',
+    name: 'Sheikh Afif Taju',
+    arabicName: 'الشيخ عفيف محمد تاج',
+    style: 'Murattal',
+    country: 'Ethiopia',
+    initials: 'AT',
+    verified: true,
+    availableSurahs: [1, 2, 12, 18, 19, 30, 31, 36, 44, 48, 49, 52, 55, 58, 59, 67, 68, 84, 91, 93, 97, 112],
+    surahUrl: (n) => `https://archive.org/download/018_20221109/${pad3(n)}.mp3`,
+    sourceLabel: 'Internet Archive (Verified Audio)',
   },
 ];

@@ -10,6 +10,7 @@ import { registerFacebookLiveRoutes, type VerifiedUser } from './server/fbLiveRo
 import { registerPaystackWebhookRoutes } from './server/paystackWebhookRoutes.ts';
 import { registerSqlAuthRoutes } from './server/sqlAuthRoutes.ts';
 import { registerApkDistributionRoutes } from './server/apkDistributionRoutes.ts';
+import { registerLinguaPathRoutes } from './server/linguapathRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -813,6 +814,7 @@ registerFacebookLiveRoutes(app, verifyFbLiveUser);
 const sqlAuth = registerSqlAuthRoutes(app, undefined, { verifyFirebaseIdToken });
 registerPaystackWebhookRoutes(app, sqlAuth.paystackHandlers);
 registerApkDistributionRoutes(app, { db: sqlAuth.db, requireAdmin: sqlAuth.requireAdmin });
+registerLinguaPathRoutes(app, { ai, audioAi, hasApiKey });
 
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;

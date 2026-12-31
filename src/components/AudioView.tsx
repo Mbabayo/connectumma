@@ -314,9 +314,13 @@ export function AudioView() {
   }, [allReciters, reciterQuery]);
 
   const filteredSurahs = useMemo(() => {
+    const baseList =
+      reciter.availableSurahs && reciter.availableSurahs.length > 0
+        ? SURAHS.filter((s) => reciter.availableSurahs!.includes(s.number))
+        : SURAHS;
     const q = surahQuery.trim().toLowerCase();
-    if (!q) return SURAHS;
-    return SURAHS.filter(
+    if (!q) return baseList;
+    return baseList.filter(
       (s) =>
         String(s.number).includes(q) ||
         s.name.toLowerCase().includes(q) ||
@@ -324,7 +328,7 @@ export function AudioView() {
         s.hausa.toLowerCase().includes(q) ||
         s.arabic.includes(surahQuery.trim())
     );
-  }, [surahQuery]);
+  }, [reciter.availableSurahs, surahQuery]);
 
   const filteredCatalog = useMemo(() => {
     const q = discoveryQuery.trim().toLowerCase();
@@ -803,7 +807,7 @@ export function AudioView() {
                     </div>
                     <div className="min-w-0">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#22C55E]">
-                        Qur&apos;an Surah (114)
+                        Qur&apos;an Surah ({reciter.availableSurahs?.length ?? 114})
                       </div>
                       <div className="text-xs sm:text-sm font-bold truncate flex items-center gap-2">
                         <span>{surah.name}</span>

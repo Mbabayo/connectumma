@@ -18,6 +18,7 @@ import {
   buildHijriYearCalendar,
   formatHijriDateArabic,
   formatHijriDateString,
+  getHijriMonthLabel,
   getHijriToday,
   toArabicDigits,
 } from '../lib/hijriCalendar';
@@ -53,6 +54,7 @@ function loadShawwal(year: number): boolean[] {
 
 export function HijriCalendarView() {
   const { prefs, user, showToast } = useApp();
+  const lang = prefs.language;
   const today = useMemo(() => getHijriToday(), []);
   const now = useMemo(() => new Date(), []);
 
@@ -225,12 +227,14 @@ export function HijriCalendarView() {
             <div className="text-xs text-amber-200 font-semibold mb-1">
               Islamic Hijri Calendar (Umm al-Qura) · Pure Lunar Year
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold">{today.full}</h1>
+            <h1 className="text-2xl md:text-3xl font-bold">
+              {formatHijriDateString(today.year, today.month, today.day, undefined, lang)}
+            </h1>
             <p className="font-arabic text-xl md:text-2xl text-amber-100 mt-1" dir="rtl">
               {today.fullArabic}
             </p>
             <p className="text-xs text-emerald-50/85 mt-1.5">
-              {today.weekday.nameEn} · {today.monthMeta.nameEn} ({today.monthMeta.nameAr}) · {prefs.selectedTown}
+              {today.weekday.nameEn} ({today.weekday.nameAr}) · {getHijriMonthLabel(today.monthMeta, lang)} ({today.monthMeta.nameAr}) · {prefs.selectedTown}
             </p>
           </div>
           <div className="flex flex-wrap gap-3 text-center">
@@ -291,7 +295,7 @@ export function HijriCalendarView() {
               onClick={jumpToToday}
               className="px-3 py-1.5 rounded-xl uc-btn-primary text-xs font-semibold cursor-pointer ml-1"
             >
-              Today ({today.day} {today.monthMeta.nameEn})
+              Today ({today.day} {getHijriMonthLabel(today.monthMeta, lang)})
             </button>
           )}
         </div>
@@ -361,7 +365,7 @@ export function HijriCalendarView() {
               )}
             </div>
             <div className="text-xl font-bold flex flex-wrap items-baseline gap-3">
-              <span>{formatHijriDateString(selectedCell.year, selectedCell.month, selectedCell.day)}</span>
+              <span>{formatHijriDateString(selectedCell.year, selectedCell.month, selectedCell.day, undefined, lang)}</span>
               <span className="font-arabic text-lg uc-gold-text" dir="rtl">
                 {formatHijriDateArabic(selectedCell.year, selectedCell.month, selectedCell.day)}
               </span>
@@ -446,18 +450,15 @@ export function HijriCalendarView() {
                     className="text-left cursor-pointer hover:opacity-80 min-w-0"
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono-num text-[11px] font-bold uc-gold-text">
-                        {String(m.month).padStart(2, '0')}
-                      </span>
-                      <h3 className="text-sm font-bold truncate">{m.meta.nameEn}</h3>
+                      <h3 className="text-sm font-bold truncate">{getHijriMonthLabel(m.meta, lang)}</h3>
                       {m.meta.isRamadan && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-600 text-white">
-                          Ramadan
+                          {lang === 'ar' ? 'رمضان' : 'Ramadan'}
                         </span>
                       )}
                       {m.meta.isSacred && !m.meta.isRamadan && (
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                          Sacred
+                          {lang === 'ar' ? 'حرام' : 'Sacred'}
                         </span>
                       )}
                     </div>
@@ -471,8 +472,12 @@ export function HijriCalendarView() {
                 {/* Weekday Header */}
                 <div className="grid grid-cols-7 gap-1 text-center">
                   {HIJRI_WEEKDAYS.map((wd) => (
-                    <div key={wd.index} className="text-[10px] font-semibold uc-text-muted py-0.5">
-                      {wd.shortEn.slice(0, 2)}
+                    <div
+                      key={wd.index}
+                      title={`${wd.nameEn} (${wd.nameAr})`}
+                      className="text-[10px] font-semibold uc-text-muted py-0.5"
+                    >
+                      {lang === 'ar' ? wd.shortAr : wd.shortEn.slice(0, 2)}
                     </div>
                   ))}
                 </div>
@@ -543,14 +548,14 @@ export function HijriCalendarView() {
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <div>
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <span>{monthData.meta.nameEn} {selectedYear} AH</span>
+                <h2 className="text-xl font-bold flex flex-wrap items-center gap-2">
+                  <span>{getHijriMonthLabel(monthData.meta, lang)} {selectedYear} AH</span>
                   <span className="font-arabic text-2xl uc-gold-text" dir="rtl">
                     {monthData.meta.nameAr}
                   </span>
                 </h2>
                 <p className="text-xs uc-text-muted">
-                  Month {monthData.month} of 12 · {monthData.totalDays} lunar days · {monthData.meta.note}
+                  {monthData.totalDays} lunar days · {monthData.meta.note}
                 </p>
               </div>
               <button
@@ -563,28 +568,51 @@ export function HijriCalendarView() {
               </button>
             </div>
 
-            {/* Quick Month Chips */}
-            <div className="flex flex-wrap gap-1">
-              {HIJRI_MONTHS.map((hm) => (
-                <button
-                  key={hm.number}
-                  type="button"
-                  onClick={() => setSelectedMonth(hm.number)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                    selectedMonth === hm.number ? 'bg-[#0B5D3B] text-white' : 'uc-surface-alt uc-text-muted'
-                  }`}
+            {/* Islamic Month Selector */}
+            <div className="w-full space-y-2 pt-2">
+              <div className="sm:hidden">
+                <select
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  aria-label="Select Islamic month"
+                  className="w-full px-3 py-2 rounded-xl uc-surface-alt border uc-border text-sm font-semibold cursor-pointer"
                 >
-                  {hm.number}
-                </button>
-              ))}
+                  {HIJRI_MONTHS.map((hm) => (
+                    <option key={hm.number} value={hm.number}>
+                      {getHijriMonthLabel(hm, lang)} ({hm.nameAr})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="hidden sm:flex flex-wrap gap-1.5">
+                {HIJRI_MONTHS.map((hm) => (
+                  <button
+                    key={hm.number}
+                    type="button"
+                    onClick={() => setSelectedMonth(hm.number)}
+                    title={`${hm.nameEn} · ${hm.nameAr}`}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                      selectedMonth === hm.number
+                        ? 'bg-[#0B5D3B] text-white'
+                        : 'uc-surface-alt uc-text-muted hover:text-[#0B5D3B] dark:hover:text-amber-200'
+                    }`}
+                  >
+                    {getHijriMonthLabel(hm, lang)}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           <div className="grid grid-cols-7 gap-2 text-center">
             {HIJRI_WEEKDAYS.map((wd) => (
-              <div key={wd.index} className="py-2 rounded-lg uc-surface-alt">
-                <div className="text-xs font-bold">{wd.shortEn}</div>
-                <div className="font-arabic text-xs uc-text-muted">{wd.nameAr}</div>
+              <div key={wd.index} className="py-2 px-1 rounded-lg uc-surface-alt">
+                <div className="text-[11px] font-bold truncate" title={wd.nameEn}>
+                  {lang === 'ar' ? wd.nameAr : wd.nameEn}
+                </div>
+                <div className="font-arabic text-[11px] uc-text-muted">
+                  {lang === 'ar' ? wd.nameEn : wd.nameAr}
+                </div>
               </div>
             ))}
           </div>
@@ -723,7 +751,7 @@ export function HijriCalendarView() {
                         </span>
                       </td>
                       <td className="py-2.5 px-2 whitespace-nowrap">
-                        <span>{cell.weekday.shortEn}</span>
+                        <span>{cell.weekday.nameEn}</span>
                         <span className="font-arabic text-xs uc-text-muted ml-1.5">{cell.weekday.nameAr}</span>
                       </td>
                       <td className="py-2.5 px-2 font-mono-num font-bold">{formatPrayerTime(sched.fajr)}</td>
@@ -777,7 +805,9 @@ export function HijriCalendarView() {
           <div className="p-4 rounded-xl uc-surface-alt flex items-center justify-between gap-3">
             <div>
               <div className="text-sm font-semibold">Today's Hijri Fast</div>
-              <div className="text-xs uc-text-muted">{today.full}</div>
+              <div className="text-xs uc-text-muted">
+                {formatHijriDateString(today.year, today.month, today.day, undefined, lang)}
+              </div>
             </div>
             <button
               type="button"
@@ -850,7 +880,7 @@ export function HijriCalendarView() {
                   </div>
                   <div className="sm:text-right shrink-0">
                     <div className="text-xs font-bold uc-gold-text">
-                      {occ.day} {HIJRI_MONTHS[occ.month - 1].nameEn} {selectedYear} AH
+                      {occ.day} {getHijriMonthLabel(HIJRI_MONTHS[occ.month - 1], lang)} {selectedYear} AH
                     </div>
                     {occCell && (
                       <div className="text-[11px] uc-text-muted">

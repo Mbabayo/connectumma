@@ -5,6 +5,7 @@ import {
   PrayerTimes,
   Qibla,
 } from 'adhan';
+import { HIJRI_MONTHS, solarToHijriNumeric } from './hijriCalendar';
 
 export type CalcMethodId = 'MWL' | 'Egyptian' | 'UmmAlQura' | 'Karachi' | 'ISNA';
 export type AsrMethod = 'standard' | 'hanafi';
@@ -120,22 +121,15 @@ export function getHijriDateParts(date: Date = new Date()): {
   full: string;
   monthNumber: number;
 } {
-  try {
-    const fmt = new Intl.DateTimeFormat('en-TN-u-ca-islamic-umalqura', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-    const parts = fmt.formatToParts(date);
-    const day = parts.find((p) => p.type === 'day')?.value ?? '1';
-    const month = parts.find((p) => p.type === 'month')?.value ?? '';
-    const year = parts.find((p) => p.type === 'year')?.value ?? '';
-    const numFmt = new Intl.DateTimeFormat('en-TN-u-ca-islamic-umalqura', { month: 'numeric' });
-    const monthNumber = Number(numFmt.format(date)) || 1;
-    return { day, month, year, full: `${day} ${month} ${year} AH`, monthNumber };
-  } catch {
-    return { day: String(date.getDate()), month: 'Hijri', year: '1448', full: '1448 AH', monthNumber: 1 };
-  }
+  const { year, month, day } = solarToHijriNumeric(date);
+  const meta = HIJRI_MONTHS[month - 1] ?? HIJRI_MONTHS[0];
+  return {
+    day: String(day),
+    month: meta.nameEn,
+    year: String(year),
+    full: `${day} ${meta.nameEn} ${year} AH`,
+    monthNumber: meta.number,
+  };
 }
 
 export function computeMonthlyTimetable(

@@ -7,7 +7,12 @@ import {
   computePrayerSchedule,
   formatPrayerTime,
 } from '../lib/prayerTimes';
-import { buildHijriYearCalendar, getHijriToday, toArabicDigits } from '../lib/hijriCalendar';
+import {
+  buildHijriYearCalendar,
+  getHijriMonthLabel,
+  getHijriToday,
+  toArabicDigits,
+} from '../lib/hijriCalendar';
 import { useApp } from '../context/AppContext';
 import { usePrayerNotifications } from '../context/PrayerNotificationContext';
 import { PrayerNotificationSettings } from './PrayerNotificationSettings';
@@ -66,7 +71,7 @@ export function PrayersView() {
       return {
         key: cell.key,
         hijriDay: cell.day,
-        weekdayShort: cell.weekday.shortEn,
+        weekdayShort: prefs.language === 'ar' ? cell.weekday.nameAr : cell.weekday.nameEn,
         isToday: cell.isToday,
         fajr: sched.fajr,
         sunrise: sched.sunrise,
@@ -76,7 +81,7 @@ export function PrayersView() {
         isha: sched.isha,
       };
     });
-  }, [hijriMonthData, prefs.lat, prefs.lng, prefs.calcMethod, prefs.asrMethod, prefs.adjustMinutes]);
+  }, [hijriMonthData, prefs.lat, prefs.lng, prefs.calcMethod, prefs.asrMethod, prefs.adjustMinutes, prefs.language]);
 
   const useGps = () => {
     if (!navigator.geolocation) {
@@ -294,7 +299,7 @@ export function PrayersView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold flex flex-wrap items-center gap-2">
             <span>
-              Hijri Monthly Timetable — {hijriToday.monthMeta.nameEn} {hijriToday.year} AH
+              Hijri Monthly Timetable — {getHijriMonthLabel(hijriToday.monthMeta, prefs.language)} {hijriToday.year} AH
             </span>
             <span className="font-arabic text-lg uc-gold-text" dir="rtl">
               {hijriToday.monthMeta.nameAr} {toArabicDigits(hijriToday.year)} هـ
@@ -337,7 +342,7 @@ export function PrayersView() {
                 {monthly.map((row) => (
                   <tr key={row.key} className={row.isToday ? 'bg-emerald-500/10 font-bold' : ''}>
                     <td className="py-2 pr-2 font-sans whitespace-nowrap">
-                      {row.hijriDay} {hijriToday.monthMeta.nameEn}
+                      {row.hijriDay} {getHijriMonthLabel(hijriToday.monthMeta, prefs.language)}
                     </td>
                     <td className="py-2 px-2 font-sans">{row.weekdayShort}</td>
                     <td className="py-2 px-2">{formatPrayerTime(row.fajr)}</td>

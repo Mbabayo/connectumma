@@ -40,6 +40,7 @@ interface TranslationStrings {
     family: string;
     liveFm: string;
     fbLive: string;
+    linguapath: string;
     admin: string;
   };
 }
@@ -85,6 +86,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationStrings> = {
       family: 'Family Education',
       liveFm: 'Live FM Radio',
       fbLive: 'Facebook Live Studio',
+      linguapath: 'LINGUAPATH AI',
       admin: 'Admin Dashboard',
     },
   },
@@ -128,6 +130,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationStrings> = {
       family: 'Tarbiyyar Iyali',
       liveFm: 'Rediyon Live FM',
       fbLive: 'Facebook Live Studio',
+      linguapath: 'LINGUAPATH AI',
       admin: 'Gudanarwa',
     },
   },
@@ -171,6 +174,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationStrings> = {
       family: 'تربية الأسرة',
       liveFm: 'البث المباشر FM',
       fbLive: 'استوديو فيسبوك لايف',
+      linguapath: 'LINGUAPATH AI',
       admin: 'لوحة الإدارة',
     },
   },

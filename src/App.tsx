@@ -6,6 +6,7 @@ import {
   Clapperboard,
   Coins,
   Download,
+  GraduationCap,
   Headphones,
   Home,
   Library,
@@ -66,6 +67,7 @@ const LiveTeacherView = lazyWithRetry(() => import('./components/LiveTeacherView
 const CoursesView = lazyWithRetry(() => import('./components/CoursesView').then((m) => ({ default: m.CoursesView })));
 const MasjidLocatorView = lazyWithRetry(() => import('./components/MasjidLocatorView').then((m) => ({ default: m.MasjidLocatorView })));
 const FamilyEducationView = lazyWithRetry(() => import('./components/FamilyEducationView').then((m) => ({ default: m.FamilyEducationView })));
+const LinguaPathApp = lazyWithRetry(() => import('./linguapath/LinguaPathApp').then((m) => ({ default: m.LinguaPathApp })));
 
 function BackgroundAudioMiniBar() {
   const { route } = useApp();
@@ -264,6 +266,7 @@ function AppShell() {
     { id: 'library', label: t.navLibrary, icon: Library, match: ['library', 'courses', 'family'] },
     { id: 'profile', label: t.navProfile, icon: User, match: ['profile', 'admin'] },
     { id: 'fb-live', label: fbLiveLabel, icon: Video },
+    { id: 'linguapath', label: 'LINGUAPATH AI', icon: GraduationCap },
   ];
 
   const mobileTabs: { id: ActiveRoute; label: string; title?: string; icon: React.ComponentType<{ className?: string }>; match?: ActiveRoute[] }[] = [
@@ -281,7 +284,7 @@ function AppShell() {
     tab.match ? tab.match.includes(route) : route === tab.id;
 
   const isImmersiveQuranRoute =
-    route === 'quran' || route === 'audio' || route === 'video-quran';
+    route === 'quran' || route === 'audio' || route === 'video-quran' || route === 'linguapath';
 
   const renderContent = () => {
     switch (route) {
@@ -311,6 +314,7 @@ function AppShell() {
           />
         );
       case 'fb-live': return <FbLiveView />;
+      case 'linguapath': return <LinguaPathApp onBackToUmmah={goBack} />;
       case 'profile': return <ProfileView />;
       case 'admin': return <AdminDashboardView />;
       default: return <HomeView />;
@@ -350,7 +354,17 @@ function AppShell() {
                 </span>
               </button>
 
-              <div className="flex items-center justify-end">
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRoute('linguapath')}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#0A1D47] hover:bg-[#123175] text-white text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  title="Open LINGUAPATH AI — Arabic & English Learning"
+                >
+                  <GraduationCap className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                  <span className="hidden sm:inline">LINGUAPATH AI</span>
+                  <span className="sm:hidden">AI Learn</span>
+                </button>
                 <button
                   onClick={() => {
                     if (!user && !sqlUser) setPreferredAuthMode('signup');
@@ -364,8 +378,8 @@ function AppShell() {
             </div>
 
             {/* Centered Desktop Primary Navigation Row */}
-            <nav className="hidden md:flex items-center justify-center gap-6 h-10 border-t uc-border/60 text-sm font-medium">
-              {[navTabs[0], navTabs[1], navTabs[2], navTabs[7], navTabs[3], navTabs[4], navTabs[5]].map((tab) => {
+            <nav className="hidden md:flex items-center justify-center gap-5 lg:gap-6 h-10 border-t uc-border/60 text-sm font-medium">
+              {[navTabs[0], navTabs[1], navTabs[2], navTabs[7], navTabs[8], navTabs[3], navTabs[4], navTabs[5]].map((tab) => {
                 const active = isActive(tab);
                 return (
                   <button

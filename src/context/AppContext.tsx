@@ -62,6 +62,7 @@ export type ActiveRoute =
   | 'family'
   | 'live-fm'
   | 'fb-live'
+  | 'linguapath'
   | 'profile'
   | 'admin';
 
@@ -274,7 +275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [route, setRouteState] = useState<ActiveRoute>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('route');
-      if (param === 'live-fm' || param === 'fb-live' || param === 'quran' || param === 'audio' || param === 'prayers') {
+      if (param === 'live-fm' || param === 'fb-live' || param === 'quran' || param === 'audio' || param === 'prayers' || param === 'linguapath') {
         return param;
       }
     }
@@ -643,6 +644,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           library: 'library',
           courses: 'library',
           family: 'library',
+          linguapath: 'library',
           profile: 'profile',
           admin: 'admin',
         };

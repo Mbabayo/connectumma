@@ -100,6 +100,7 @@ export function TopLeftMenu({ onOpenInstall }: TopLeftMenuProps) {
         title: groupTitles.main,
         items: [
           { id: 'home', label: t.navHome, icon: Home },
+          { id: 'linguapath', label: t.modules.linguapath, icon: GraduationCap },
           { id: 'daily', label: t.modules.daily, icon: Sparkles },
           { id: 'ai', label: t.modules.ai, icon: MessageSquareText },
         ],
