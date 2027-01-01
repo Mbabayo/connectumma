@@ -241,3 +241,73 @@ export function formatBytes(bytes: number): string {
 export function isTrustedOAuthOrigin(origin: string): boolean {
   return origin === window.location.origin;
 }
+
+export interface SafeJsonResult<T> {
+  ok: boolean;
+  status: number;
+  isHtml: boolean;
+  data: T | null;
+  error?: string;
+}
+
+const DEFAULT_HTML_API_ERROR =
+  'The live OAuth server endpoint is unavailable on this host. If you are viewing a static copy (such as GitHub Pages), open the live app URL to connect Facebook/Restream OAuth, or use Publish Live Link on Facebook Live TV instead.';
+
+export async function readJsonSafe<T>(
+  resp: Response,
+  htmlErrorMessage: string = DEFAULT_HTML_API_ERROR,
+): Promise<SafeJsonResult<T>> {
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  const text = await resp.text().catch(() => '');
+  const trimmed = text.trim();
+  const looksLikeHtml =
+    contentType.includes('text/html') ||
+    /^<!doctype\s+html/i.test(trimmed) ||
+    /^<html[\s>]/i.test(trimmed) ||
+    trimmed.startsWith('<');
+
+  if (looksLikeHtml) {
+    return {
+      ok: false,
+      status: resp.status,
+      isHtml: true,
+      data: null,
+      error: htmlErrorMessage,
+    };
+  }
+
+  if (!trimmed) {
+    return {
+      ok: resp.ok,
+      status: resp.status,
+      isHtml: false,
+      data: null,
+      error: resp.ok ? undefined : `Server returned an empty response (HTTP ${resp.status}).`,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as T;
+    const errField =
+      parsed && typeof parsed === 'object' && 'error' in parsed && typeof (parsed as { error?: unknown }).error === 'string'
+        ? (parsed as { error: string }).error
+        : undefined;
+    return {
+      ok: resp.ok,
+      status: resp.status,
+      isHtml: false,
+      data: parsed,
+      error: resp.ok ? undefined : errField || `Request failed (HTTP ${resp.status}).`,
+    };
+  } catch {
+    return {
+      ok: false,
+      status: resp.status,
+      isHtml: false,
+      data: null,
+      error: resp.ok
+        ? 'The server returned an unexpected response format instead of JSON.'
+        : `Request failed (HTTP ${resp.status}).`,
+    };
+  }
+}

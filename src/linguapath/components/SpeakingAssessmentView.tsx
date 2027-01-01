@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, MicOff, Volume2 } from 'lucide-react';
 import { SPEAKING_SCENARIOS } from '../data/curriculum';
 import { useLinguaPath } from '../context/LinguaPathContext';
-import { assessSpeaking, blobToBase64, pickRecorderMimeType, speakText } from '../lib/lpApi';
+import {
+  assessSpeaking,
+  blobToBase64,
+  pickRecorderMimeType,
+  requestMicrophoneStream,
+  speakText,
+} from '../lib/lpApi';
 import type { AssessmentResult } from '../types';
 
 export function SpeakingAssessmentView() {
@@ -46,11 +52,14 @@ export function SpeakingAssessmentView() {
 
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await requestMicrophoneStream();
       streamRef.current = stream;
 
       // Live Web Audio amplitude visualization
       const ctx = new AudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -104,8 +113,16 @@ export function SpeakingAssessmentView() {
       recorder.start();
       setRecording(true);
       setResult(null);
-    } catch {
-      showToast('Please allow microphone access to record your speaking practice.', 'error');
+    } catch (err) {
+      stopMeter();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Please allow microphone access to record your speaking practice.',
+        'error'
+      );
     }
   };
 

@@ -13,6 +13,7 @@ import {
   assessSpeaking,
   blobToBase64,
   pickRecorderMimeType,
+  requestMicrophoneStream,
   sendTeacherChat,
   speakText,
 } from '../lib/lpApi';
@@ -143,7 +144,7 @@ export function AiTeacherView() {
 
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await requestMicrophoneStream();
       streamRef.current = stream;
       const mimeType = pickRecorderMimeType();
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
@@ -181,8 +182,15 @@ export function AiTeacherView() {
       recorderRef.current = recorder;
       recorder.start();
       setRecording(true);
-    } catch {
-      showToast('Microphone permission is required for voice conversations.', 'error');
+    } catch (err) {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Microphone permission is required for voice conversations.',
+        'error'
+      );
     }
   };
 

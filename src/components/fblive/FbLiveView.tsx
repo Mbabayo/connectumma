@@ -30,6 +30,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
 import {
+  readJsonSafe,
   type FbAuthStatus,
   type FbHistoryRecord,
   type FbLiveServerConfig,
@@ -79,8 +80,9 @@ export function FbLiveView() {
   const loadConfig = useCallback(async () => {
     try {
       const resp = await fetch('/api/fb-live/config');
-      if (resp.ok) {
-        setConfig((await resp.json()) as FbLiveServerConfig);
+      const parsed = await readJsonSafe<FbLiveServerConfig>(resp);
+      if (parsed.ok && parsed.data) {
+        setConfig(parsed.data);
       }
     } catch {
       // ignore
@@ -99,12 +101,15 @@ export function FbLiveView() {
         fetch('/api/fb-live/auth/status', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/fb-live/pages', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
-      if (statusResp.ok) {
-        setAuthStatus((await statusResp.json()) as FbAuthStatus);
+      const [statusParsed, pagesParsed] = await Promise.all([
+        readJsonSafe<FbAuthStatus>(statusResp),
+        readJsonSafe<{ pages?: FbPageRecord[] }>(pagesResp),
+      ]);
+      if (statusParsed.ok && statusParsed.data) {
+        setAuthStatus(statusParsed.data);
       }
-      if (pagesResp.ok) {
-        const data = (await pagesResp.json()) as { pages?: FbPageRecord[] };
-        const list = data.pages || [];
+      if (pagesParsed.ok && pagesParsed.data) {
+        const list = pagesParsed.data.pages || [];
         setPages(list);
         if (user.emailVerified && list.length > 0) {
           list.forEach((p) => {
@@ -189,9 +194,9 @@ export function FbLiveView() {
       if (document.visibilityState === 'hidden' || !navigator.onLine) return;
       try {
         const resp = await fetch('/api/fb-live/public/live', { cache: 'no-store' });
-        if (!resp.ok) return;
-        const data = (await resp.json()) as { broadcasts?: unknown[] };
-        setLiveCount(Array.isArray(data.broadcasts) ? data.broadcasts.length : 0);
+        const parsed = await readJsonSafe<{ broadcasts?: unknown[] }>(resp);
+        if (!parsed.ok || !parsed.data) return;
+        setLiveCount(Array.isArray(parsed.data.broadcasts) ? parsed.data.broadcasts.length : 0);
       } catch {
         // ignore
       }
@@ -305,7 +310,12 @@ export function FbLiveView() {
             }}
           />
         ) : (
-          <FbLiveWatchPanel onNotify={showToast} isBroadcaster={false} />
+          <FbLiveWatchPanel
+            onNotify={showToast}
+            isBroadcaster={false}
+            currentUid={user?.uid ?? null}
+            isEmailVerified={Boolean(user?.emailVerified)}
+          />
         )}
       </div>
     );
@@ -547,6 +557,8 @@ export function FbLiveView() {
             onNotify={showToast}
             onGoToStudio={() => openFullScreenStudio()}
             isBroadcaster={canGoLiveFb}
+            currentUid={user?.uid ?? null}
+            isEmailVerified={Boolean(user?.emailVerified)}
           />
         )
       )}

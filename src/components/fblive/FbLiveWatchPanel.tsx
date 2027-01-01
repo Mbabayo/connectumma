@@ -16,7 +16,9 @@ import {
 import { formatDuration } from '../../lib/fbLiveTypes';
 import {
   listPersistentPublicFbChannels,
+  setPublicChannelActiveVideo,
   subscribePersistentPublicFbChannels,
+  upsertPublicFbChannel,
   type PersistentPublicChannel,
 } from '../../lib/fbPublicChannels';
 
@@ -40,6 +42,7 @@ export interface PublicLiveBroadcast {
 
 export interface PublicConnectedChannel {
   channelId: string;
+  ownerUid?: string;
   pageName: string;
   pageCategory: string;
   photoUrl: string | null;
@@ -55,6 +58,8 @@ interface FbLiveWatchPanelProps {
   onNotify: (msg: string) => void;
   onGoToStudio?: () => void;
   isBroadcaster?: boolean;
+  currentUid?: string | null;
+  isEmailVerified?: boolean;
 }
 
 function getOrCreateViewerId(): string {
@@ -69,7 +74,13 @@ function getOrCreateViewerId(): string {
   }
 }
 
-export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false }: FbLiveWatchPanelProps) {
+export function FbLiveWatchPanel({
+  onNotify,
+  onGoToStudio,
+  isBroadcaster = false,
+  currentUid = null,
+  isEmailVerified = false,
+}: FbLiveWatchPanelProps) {
   const [broadcasts, setBroadcasts] = useState<PublicLiveBroadcast[]>([]);
   const [channels, setChannels] = useState<PublicConnectedChannel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,6 +90,15 @@ export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false
   const [muted, setMuted] = useState(true);
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [fullScreenPlayer, setFullScreenPlayer] = useState(false);
+
+  // Quick live-link publisher for verified broadcasters / admins (works even after container restarts)
+  const [showLiveLinkEditor, setShowLiveLinkEditor] = useState(false);
+  const [editChannelId, setEditChannelId] = useState<string>('__new__');
+  const [editPageName, setEditPageName] = useState('');
+  const [editPageUrl, setEditPageUrl] = useState('');
+  const [editVideoUrl, setEditVideoUrl] = useState('');
+  const [savingLiveLink, setSavingLiveLink] = useState(false);
+  const canPublishLink = Boolean(currentUid && isEmailVerified);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -115,12 +135,13 @@ export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false
       const existing = mergedByKey.get(key);
       if (!existing) {
         mergedByKey.set(key, pc);
-      } else if (pc.embedUrl) {
+      } else {
         mergedByKey.set(key, {
           ...existing,
+          ownerUid: pc.ownerUid,
           activeVideoUrl: pc.activeVideoUrl,
-          embedUrl: pc.embedUrl,
-          isLiveNow: existing.isLiveNow || pc.isLiveNow,
+          embedUrl: pc.embedUrl ?? existing.embedUrl,
+          isLiveNow: Boolean(existing.activeSessionId) || pc.isLiveNow,
         });
       }
     }
@@ -513,6 +534,30 @@ export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Refresh TV
                 </button>
+                {canPublishLink && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeChannel) {
+                        setEditChannelId(activeChannel.channelId);
+                        setEditPageName(activeChannel.pageName);
+                        setEditPageUrl(activeChannel.livePageUrl || '');
+                        setEditVideoUrl(activeChannel.activeVideoUrl || '');
+                      } else if (channels[0]) {
+                        setEditChannelId(channels[0].channelId);
+                        setEditPageName(channels[0].pageName);
+                        setEditPageUrl(channels[0].livePageUrl || '');
+                        setEditVideoUrl(channels[0].activeVideoUrl || '');
+                      } else {
+                        setEditChannelId('__new__');
+                      }
+                      setShowLiveLinkEditor(true);
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#043D20] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
+                  >
+                    <Radio className="w-4 h-4" /> Publish Live Link
+                  </button>
+                )}
                 {isBroadcaster && onGoToStudio && (
                   <button
                     type="button"
@@ -633,6 +678,28 @@ export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false
               >
                 <Share2 className="w-3.5 h-3.5" /> Share
               </button>
+              {canPublishLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeChannel) {
+                      setEditChannelId(activeChannel.channelId);
+                      setEditPageName(activeChannel.pageName);
+                      setEditPageUrl(activeChannel.livePageUrl || '');
+                      setEditVideoUrl(activeChannel.activeVideoUrl || '');
+                    } else if (channels[0]) {
+                      setEditChannelId(channels[0].channelId);
+                      setEditPageName(channels[0].pageName);
+                      setEditPageUrl(channels[0].livePageUrl || '');
+                      setEditVideoUrl(channels[0].activeVideoUrl || '');
+                    }
+                    setShowLiveLinkEditor((v) => !v);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#043D20] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Radio className="w-3.5 h-3.5" /> {showLiveLinkEditor ? 'Hide Link Form' : 'Publish Live Link'}
+                </button>
+              )}
               {externalWatchUrl && (
                 <a
                   href={externalWatchUrl}
@@ -647,6 +714,120 @@ export function FbLiveWatchPanel({ onNotify, onGoToStudio, isBroadcaster = false
           </div>
         )}
       </section>
+
+      {/* Broadcaster Quick Live Link Publisher */}
+      {!fullScreenPlayer && canPublishLink && showLiveLinkEditor && (
+        <section className="uc-surface rounded-2xl p-4 border-2 border-[#C99A2E]/60 space-y-3">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-extrabold text-[#044726]">
+              Show Active Facebook Live Video on TV Screen
+            </h3>
+            <p className="text-xs uc-text-muted">
+              On Facebook, open the live broadcast → tap <strong>Share → Copy link</strong>, then paste it below so every viewer sees it live here immediately.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <select
+              value={editChannelId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setEditChannelId(nextId);
+                const found = channels.find((c) => c.channelId === nextId);
+                if (found) {
+                  setEditPageName(found.pageName);
+                  setEditPageUrl(found.livePageUrl || '');
+                  setEditVideoUrl(found.activeVideoUrl || '');
+                } else {
+                  setEditPageName('');
+                  setEditPageUrl('');
+                  setEditVideoUrl('');
+                }
+              }}
+              aria-label="Select Facebook TV channel"
+              className="px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs font-semibold cursor-pointer"
+            >
+              {channels.map((c) => (
+                <option key={c.channelId} value={c.channelId}>
+                  {c.pageName} {c.isLiveNow ? '(LIVE)' : ''}
+                </option>
+              ))}
+              <option value="__new__">+ Add / Update New Channel</option>
+            </select>
+            <input
+              value={editPageName}
+              onChange={(e) => setEditPageName(e.target.value)}
+              placeholder="Channel name (e.g. Masjidu Ahlil-Hadith TV)"
+              className="px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              value={editPageUrl}
+              onChange={(e) => setEditPageUrl(e.target.value)}
+              placeholder="Facebook Page URL (optional if pasting video link)"
+              className="px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs"
+            />
+            <input
+              value={editVideoUrl}
+              onChange={(e) => setEditVideoUrl(e.target.value)}
+              placeholder="Live video link (…/videos/… or fb.watch/…)"
+              className="px-3 py-2 rounded-xl uc-surface-alt border uc-border text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {editChannelId !== '__new__' && (
+              <button
+                type="button"
+                disabled={savingLiveLink}
+                onClick={async () => {
+                  setSavingLiveLink(true);
+                  const res = await setPublicChannelActiveVideo(editChannelId, null);
+                  setSavingLiveLink(false);
+                  if (res.ok) {
+                    setEditVideoUrl('');
+                    onNotify('Cleared active live link from TV screen.');
+                  } else {
+                    onNotify(res.error || 'Unable to clear live link.');
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl uc-surface-alt border uc-border text-xs font-bold cursor-pointer"
+              >
+                Clear Live
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={savingLiveLink}
+              onClick={async () => {
+                if (!currentUid) return;
+                setSavingLiveLink(true);
+                const res = await upsertPublicFbChannel({
+                  ownerUid: currentUid,
+                  channelId: editChannelId !== '__new__' ? editChannelId : undefined,
+                  isExisting: editChannelId !== '__new__',
+                  pageName: editPageName || 'Masjidu Ahlil-Hadith TV',
+                  livePageUrl: editPageUrl || undefined,
+                  activeVideoUrl: editVideoUrl || null,
+                });
+                setSavingLiveLink(false);
+                if (!res.ok) {
+                  onNotify(res.error || 'Unable to save live video link.');
+                  return;
+                }
+                if (res.channelId) {
+                  selectedChannelIdRef.current = res.channelId;
+                  setSelectedChannelId(res.channelId);
+                }
+                setShowLiveLinkEditor(false);
+                onNotify('Live broadcast updated on Facebook Live TV!');
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0B5D3B] hover:bg-[#084A2F] disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {savingLiveLink ? 'Publishing…' : 'Show Live on TV'}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Active Live Broadcasts Switcher */}
       {!fullScreenPlayer && broadcasts.length > 0 && (

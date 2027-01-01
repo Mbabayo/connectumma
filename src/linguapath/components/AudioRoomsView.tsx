@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Hand, Headphones, Mic, MicOff, Plus, Users } from 'lucide-react';
 import { useLinguaPath } from '../context/LinguaPathContext';
 import { PROFICIENCY_LEVELS, type ProficiencyLevel } from '../types';
+import { requestMicrophoneStream } from '../lib/lpApi';
 
 export function AudioRoomsView() {
   const { state, createRoom, joinRoom, leaveRoom, toggleRoomHand, showToast } = useLinguaPath();
@@ -45,9 +46,12 @@ export function AudioRoomsView() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await requestMicrophoneStream();
       streamRef.current = stream;
       const ctx = new AudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -62,8 +66,14 @@ export function AudioRoomsView() {
       };
       tick();
       setMicMuted(false);
-    } catch {
-      showToast('Microphone permission is needed to speak inside a room.', 'error');
+    } catch (err) {
+      stopMic();
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Microphone permission is needed to speak inside a room.',
+        'error'
+      );
     }
   };
 

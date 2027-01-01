@@ -46,6 +46,7 @@ import {
   FB_CATEGORIES,
   formatBytes,
   formatDuration,
+  readJsonSafe,
   type BroadcastPrivacy,
   type FbEngagementData,
   type FbPageRecord,
@@ -524,14 +525,18 @@ export function FbLiveStudioPanel({
           pageIds: selectedPages.map((p) => p.pageId),
         }),
       });
-      const startData = (await startResp.json()) as {
+      const parsedStart = await readJsonSafe<{
         ok?: boolean;
         error?: string;
         destinations?: { pageId: string; pageName: string; method: string; fbVideoUrl?: string; error?: string }[];
-      };
-      if (!startResp.ok || !startData.ok) {
-        throw new Error(startData.error || 'Could not start Facebook Live relay.');
+      }>(
+        startResp,
+        'The live streaming server endpoint is unavailable on this host. Open the live app URL to broadcast.',
+      );
+      if (!parsedStart.ok || !parsedStart.data?.ok) {
+        throw new Error(parsedStart.error || 'Could not start Facebook Live relay.');
       }
+      const startData = parsedStart.data;
 
       const enc = engineRef.current?.startEncoding({
         sessionId,

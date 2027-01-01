@@ -272,11 +272,21 @@ async function fetchConnectedPageDirectLives(): Promise<DirectFbLiveItem[]> {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 5000);
-          const url =
+          const fields =
+            'id,title,description,permalink_url,live_views,creation_time,broadcast_start_time,status';
+          const liveFilter = encodeURIComponent('["LIVE"]');
+          const primaryUrl =
             `${META_GRAPH_BASE}/${encodeURIComponent(page.fbPageId!)}/live_videos` +
-            `?fields=id,title,description,permalink_url,live_views,creation_time,broadcast_start_time,status&limit=5` +
+            `?fields=${fields}&broadcast_status=${liveFilter}&limit=10` +
             `&access_token=${encodeURIComponent(page.pageAccessToken!)}`;
-          const resp = await fetch(url, { signal: controller.signal });
+          let resp = await fetch(primaryUrl, { signal: controller.signal });
+          if (!resp.ok) {
+            const fallbackUrl =
+              `${META_GRAPH_BASE}/${encodeURIComponent(page.fbPageId!)}/live_videos` +
+              `?fields=${fields}&limit=15` +
+              `&access_token=${encodeURIComponent(page.pageAccessToken!)}`;
+            resp = await fetch(fallbackUrl, { signal: controller.signal });
+          }
           clearTimeout(timer);
           if (!resp.ok) return;
 
@@ -295,7 +305,8 @@ async function fetchConnectedPageDirectLives(): Promise<DirectFbLiveItem[]> {
 
           for (const item of json.data || []) {
             if (!item.id || seenVideoIds.has(item.id)) continue;
-            if (String(item.status || '').toUpperCase() !== 'LIVE') continue;
+            const st = String(item.status || '').toUpperCase();
+            if (st !== 'LIVE' && st !== 'LIVE_NOW') continue;
 
             const safePermalink =
               sanitizeFacebookUrl(item.permalink_url) ||
@@ -321,7 +332,9 @@ async function fetchConnectedPageDirectLives(): Promise<DirectFbLiveItem[]> {
               uptimeSeconds,
               viewerCount: typeof item.live_views === 'number' ? item.live_views : 0,
               fbVideoUrl: safePermalink,
-              embedUrl: buildFacebookEmbedUrl(safePermalink) || `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(safePermalink)}&show_text=false&autoplay=true&mute=false`,
+              embedUrl:
+                buildFacebookEmbedUrl(safePermalink) ||
+                `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(safePermalink)}&show_text=false&autoplay=true&mute=false`,
               hlsReady: false,
               status: 'live',
             });

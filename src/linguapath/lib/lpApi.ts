@@ -158,10 +158,42 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 export function pickRecorderMimeType(): string {
-  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
+  if (typeof MediaRecorder === 'undefined') return '';
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
   for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) return type;
+    if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type)) {
+      return type;
+    }
   }
   return '';
+}
+
+export async function requestMicrophoneStream(): Promise<MediaStream> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Microphone is not supported in this browser or requires HTTPS.');
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'OverconstrainedError' || name === 'TypeError') {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+      throw new Error('Microphone access was denied. Allow microphone permission in your browser settings and try again.');
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      throw new Error('No microphone was found on this device. Connect a microphone and try again.');
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      throw new Error('Your microphone is currently busy in another app. Close it and try again.');
+    }
+    throw new Error('Unable to access microphone. Please check your browser permissions.');
+  }
 }

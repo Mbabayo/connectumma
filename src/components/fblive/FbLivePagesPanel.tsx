@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   isTrustedOAuthOrigin,
+  readJsonSafe,
   type FbAuthStatus,
   type FbLiveServerConfig,
   type FbPageRecord,
@@ -111,12 +112,13 @@ export function FbLivePagesPanel({
         headers: { Authorization: `Bearer ${token}` },
         credentials: 'include',
       });
-      const data = (await resp.json()) as { url?: string; error?: string };
-      if (!resp.ok || !data.url) {
+      const parsed = await readJsonSafe<{ url?: string; error?: string }>(resp);
+      if (!parsed.ok || !parsed.data?.url) {
         setConnectingOAuth(false);
-        setOauthError(data.error || 'Official Facebook OAuth is not configured yet.');
+        setOauthError(parsed.error || 'Official Facebook OAuth is not configured yet.');
         return;
       }
+      const data = parsed.data;
 
       const popup = window.open(data.url, 'fb_oauth_popup', 'width=620,height=720');
       if (!popup) {
@@ -165,11 +167,11 @@ export function FbLivePagesPanel({
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = (await resp.json()) as { refreshedPages?: number; error?: string };
-        if (!resp.ok) {
-          setOauthError(data.error || 'Could not refresh Facebook Pages.');
+        const parsed = await readJsonSafe<{ refreshedPages?: number; error?: string }>(resp);
+        if (!parsed.ok) {
+          setOauthError(parsed.error || 'Could not refresh Facebook Pages.');
         } else {
-          onNotify(`Refreshed ${data.refreshedPages ?? 0} Facebook Page(s).`);
+          onNotify(`Refreshed ${parsed.data?.refreshedPages ?? 0} Facebook Page(s).`);
         }
       }
       await onRefreshAll();
@@ -203,11 +205,15 @@ export function FbLivePagesPanel({
           connectionType: 'direct_rtmps',
         }),
       });
-      const data = (await resp.json()) as { error?: string; page?: FbPageRecord };
-      if (!resp.ok) {
-        setRtmpsError(data.error || 'Failed to save Page destination.');
+      const parsed = await readJsonSafe<{ error?: string; page?: FbPageRecord }>(
+        resp,
+        'The live streaming server endpoint is unavailable on this host. Open the live app URL to connect a Page via RTMPS, or use Publish Live Link on Facebook Live TV instead.',
+      );
+      if (!parsed.ok || !parsed.data) {
+        setRtmpsError(parsed.error || 'Failed to save Page destination.');
         return;
       }
+      const data = parsed.data;
       // Immediately clear plaintext stream key from browser memory
       setStreamKey('');
       setPageName('');

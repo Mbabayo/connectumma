@@ -822,6 +822,27 @@ async function startServer() {
   const isBuiltServer = path.basename(__dirname) === 'dist';
   const isProd = process.env.NODE_ENV === 'production' || isBuiltServer;
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (req.path.startsWith('/api/') || req.path === '/api') {
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      const message = err instanceof Error ? err.message : 'Unexpected server error.';
+      res.status(status).json({ error: message });
+      return;
+    }
+    next(err);
+  });
+
   if (!isProd) {
     process.env.DISABLE_HMR = 'true';
     // Prevent Vite 8's dev client from opening a failing ws://...:24678 HMR socket
@@ -906,10 +927,6 @@ export class ErrorOverlay extends HTMLElement {}
         },
       })
     );
-
-    app.use('/api', (_req, res) => {
-      res.status(404).json({ error: 'API route not found' });
-    });
 
     app.get('*', (_req, res) => {
       if (!fs.existsSync(indexHtmlPath)) {
